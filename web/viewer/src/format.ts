@@ -119,7 +119,7 @@ export interface Manifest {
   combinations?: ManifestCombination[];
   namedViews?: ViewState[];
   explode?: ExplodeStep[];
-  /** Drawing sheets in the package (PDF, DXF, SVG, PNG, JPEG). */
+  /** Drawing sheets in the package (PDF, DXF). */
   drawings?: DrawingEntry[];
 }
 

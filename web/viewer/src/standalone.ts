@@ -7,8 +7,7 @@ import { button, h, viewFromHash, ViewerApp } from './ui';
 
 /**
  * The standalone page: opens a `.cadrs-product` file or folder by drag-and-drop, file picker or
- * `?src=<url>`, drawings (PDF, SVG, PNG, JPEG) on their own, and notes files beside a model.
- * Nothing is uploaded.
+ * `?src=<url>`, DXF drawings on their own, and notes files beside a model. Nothing is uploaded.
  */
 const root = document.getElementById('viewer')!;
 const params = new URLSearchParams(location.search);
@@ -29,11 +28,11 @@ const app = new ViewerApp(root, {
 
 (window as unknown as { cadrsViewer: ViewerApp }).cadrsViewer = app;
 
-const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.json', multiple: '', hidden: '' }) as HTMLInputElement;
+const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.dxf,.json', multiple: '', hidden: '' }) as HTMLInputElement;
 const message = h('p', 'cv-drop-msg');
 const drop = h('div', 'cv-drop',
   h('h1', {}, 'CADrs viewer'),
-  h('p', {}, 'Drop a .cadrs-product file or its folder here, or a drawing (PDF, DXF, SVG, PNG).'),
+  h('p', {}, 'Drop a .cadrs-product file or its folder here, or a DXF drawing.'),
   h('p', 'cv-muted', 'Got notes for it? Drop the .notes.json file with it.'),
   button('Choose a file', 'Open a file from this computer', () => picker.click()),
   h('p', 'cv-muted', 'The file is opened in your browser and is not uploaded anywhere.'),
@@ -59,7 +58,7 @@ async function openSource(src: PackageSource): Promise<void> {
 
 async function openFile(file: File): Promise<void> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (drawingKind(file.name)) {
+  if (drawingKind(file.name) === 'dxf') {
     drop.hidden = true;
     document.title = `${file.name} · CADrs viewer`;
     await app.openDrawing(bytes, file.name);
