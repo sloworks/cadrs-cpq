@@ -97,13 +97,19 @@ CREATE TABLE quotes (
   price_list_id    VARCHAR(32)  NOT NULL,
   price_json       TEXT         NOT NULL,
   product_name     VARCHAR(255) NOT NULL,
-  pdf_sha          CHAR(64)     NOT NULL,       -- the quote PDF as sent, in the file store
+  part_number      VARCHAR(255) NULL,
+  options_json     TEXT         NOT NULL,       -- [label, value] pairs printed on the PDF
+  image_sha        CHAR(64)     NULL,           -- the customer's 3D view (JPEG), kept to print the PDF again after an edit
+  message          TEXT         NULL,           -- from the order handler to the customer
+  pdf_sha          CHAR(64)     NOT NULL,       -- the quote PDF as it stands, in the file store
   token            CHAR(32)     NOT NULL,       -- the secret in the customer's accept link
   status           VARCHAR(16)  NOT NULL,       -- requested, sent, accepted
   valid_until      VARCHAR(10)  NOT NULL,
   created_at       VARCHAR(25)  NOT NULL,
   sent_at          VARCHAR(25)  NULL,
-  accepted_at      VARCHAR(25)  NULL
+  accepted_at      VARCHAR(25)  NULL,
+  edited_at        VARCHAR(25)  NULL,
+  edited_by        VARCHAR(255) NULL
 );
 
 -- Seller details, order handler email and quote defaults, edited on the admin settings page.

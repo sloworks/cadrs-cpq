@@ -38,11 +38,17 @@ Open http://localhost:8000/admin.html, create the first admin with the token who
 
 1. **Products**: pick the `samples/table-basic` folder (or a `.cadrs-product` file). Large packages
    can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
+   **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
+   when a new version is uploaded.
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order.
 3. **Extras**: delivery, assembly and the like, each priced by the price line with its code.
 4. **Settings**: seller details for the PDF, the order handler's email, validity, and whether
    quotes go to the customer at once or wait for the order handler.
+5. **Quotes**: **Edit** a quote before it goes out: price lines (price an unpriced item, change a
+   price, add a line once per order such as delivery), quantity, discount, validity, the customer's
+   name and email, and a message printed on the PDF and in the email. Saving prints the PDF again;
+   a quote already sent gets a new accept link and waits to be sent again.
 
 The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
 are written as `.eml` files instead of sent.
@@ -60,6 +66,5 @@ cd web && npx tsc --noEmit
 
 ## Not built yet
 
-Editing a quote before sending it (a price for an unpriced item, a manual discount), several price
-lists or customer-specific prices, label editing on the admin page (the API has it), quote PDFs in
-other languages, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.
+Changing the configuration of a quote on the admin page, several price lists or customer-specific
+prices, label editing for rule messages and extras in other languages, quote PDFs in other languages, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.

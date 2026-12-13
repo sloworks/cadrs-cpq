@@ -88,7 +88,19 @@ final class Pricing
             }
             $discount += isset($d['percent']) ? (int) round($net * $d['percent'] / 100) : (int) ($d['amount'] ?? 0);
         }
-        $discount = min($discount, $net);
+
+        return ['lines' => $lines, 'missing' => array_values(array_unique($missing))] + self::totals($lines, $discount);
+    }
+
+    /**
+     * Totals of priced lines; the discount is capped at the net.
+     * @param list<array{net:int,vatPercent:float}> $lines
+     * @return array{net:int,discount:int,vat:int,gross:int}
+     */
+    public static function totals(array $lines, int $discount): array
+    {
+        $net = array_sum(array_column($lines, 'net'));
+        $discount = max(0, min($discount, $net));
 
         // Spread the discount over lines in proportion, so VAT is right when rates differ.
         $vat = 0;
@@ -98,13 +110,6 @@ final class Pricing
         }
         $vat = (int) round($vat);
 
-        return [
-            'lines' => $lines,
-            'missing' => array_values(array_unique($missing)),
-            'net' => $net,
-            'discount' => $discount,
-            'vat' => $vat,
-            'gross' => $net - $discount + $vat,
-        ];
+        return ['net' => $net, 'discount' => $discount, 'vat' => $vat, 'gross' => $net - $discount + $vat];
     }
 }

@@ -9,7 +9,7 @@ namespace Cpq\Core;
  * $q keys:
  *   number, date, validUntil (Y-m-d), customerName, customerEmail,
  *   productName, partNumber?, options: list<array{0:string,1:string}>, quantity,
- *   price: Pricing::quote() result plus currency, acceptUrl?, image? (JPEG bytes)
+ *   price: Pricing::quote() result plus currency, acceptUrl?, image? (JPEG bytes), message? (from the order handler)
  * $seller keys: name, address, email, phone, vatId, terms (all optional strings)
  */
 final class QuoteDocument
@@ -105,7 +105,7 @@ final class QuoteDocument
         foreach ($q['price']['lines'] as $l) {
             $label = $p->wrap((string) $l['label'], 200, 9.5);
             $this->need(13 * count($label));
-            $qty = (float) $l['factor'] * (int) $q['quantity'];
+            $qty = (float) $l['factor'] * ($l['unit'] === 'order' ? 1 : (int) $q['quantity']);
             $p->textRight($qtyR, $this->y, Configurator::number(round($qty, 2)) . match ((string) $l['unit']) { 'm2' => ' m²', default => ' pcs' }, 9.5);
             $p->textRight($unitR, $this->y, Money::format((int) $l['unitAmount'], $cur), 9.5);
             $p->textRight($vatR, $this->y, Configurator::number((float) $l['vatPercent']) . ' %', 9.5);
@@ -139,6 +139,11 @@ final class QuoteDocument
 
         if (($price['missing'] ?? []) !== []) {
             $this->paragraph('Not priced yet, to be confirmed by us: ' . implode(', ', $price['missing']) . '.', 9.5);
+        }
+
+        if (trim((string) ($q['message'] ?? '')) !== '') {
+            $this->heading('Message');
+            $this->paragraph((string) $q['message'], 9.5);
         }
 
         if (($q['acceptUrl'] ?? '') !== '') {

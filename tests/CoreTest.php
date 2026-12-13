@@ -166,3 +166,16 @@ preg_match('/startxref\n(\d+)\n/', $out, $xm);
 check(str_starts_with($out, '%PDF-1.4') && substr($out, (int) $xm[1], 4) === 'xref', 'PDF ends with a cross-reference table where startxref says');
 preg_match_all('/^(\d{10}) 00000 n $/m', $out, $offsets);
 check(array_map(fn ($o) => strtok(substr($out, (int) $o, 12), "\n"), $offsets[1]) === array_map(fn ($i) => ($i + 1) . ' 0 obj', array_keys($offsets[1])), 'every object at its listed offset');
+
+// Quote edit: a line with the code of an unpriced item prices it; only unpriced items can stay listed
+$stored = ['currency' => 'EUR', 'lines' => [], 'missing' => ['LEG', 'FRAME']];
+$base = ['quantity' => 3, 'discount' => 0, 'validUntil' => '2030-01-01', 'customerName' => 'A', 'customerEmail' => 'a@example.com'];
+$e = Cpq\Core\QuoteEdit::apply($base + ['missing' => ['LEG', 'FRAME', 'BASE'], 'lines' => [
+    ['code' => 'LEG', 'label' => 'Leg', 'unit' => 'each', 'factor' => 4, 'unitAmount' => 2500, 'vatPercent' => 25.5],
+    ['label' => 'Delivery', 'unit' => 'order', 'factor' => 1, 'unitAmount' => 5000, 'vatPercent' => 0],
+]], $stored, '2026-12-13');
+check($e['price']['missing'] === ['FRAME'] && $e['price']['net'] === 3 * 4 * 2500 + 5000 && $e['price']['vat'] === (int) round(30000 * 0.255), 'quote edit prices lines and keeps only unpriced items');
+throws(fn () => Cpq\Core\QuoteEdit::apply(['lines' => [['label' => 'X', 'unit' => 'each', 'factor' => 1, 'unitAmount' => 100, 'vatPercent' => 0]], 'discount' => 301] + $base, $stored, '2026-12-13'),
+    InvalidArgumentException::class, 'a discount above the subtotal is refused');
+throws(fn () => Cpq\Core\QuoteEdit::apply($base + ['lines' => [['label' => 'X', 'unit' => 'each', 'factor' => 1, 'unitAmount' => 1.5, 'vatPercent' => 0]]], $stored, '2026-12-13'),
+    InvalidArgumentException::class, 'a unit price must be whole minor units');

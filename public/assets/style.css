@@ -63,3 +63,19 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .signin label, .settings label { display: grid; gap: 4px; }
 .settings label.check { display: block; }
 .admin-page .pair { display: flex; gap: 4px; }
+.admin-page .quote-edit { display: grid; gap: 10px; }
+.admin-page .quote-edit label { display: grid; gap: 4px; max-width: 520px; }
+.admin-page .quote-edit label.inline { display: block; }
+.admin-page .quote-edit label.inline input { width: 8em; }
+.admin-page .pair-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 720px; }
+.admin-page .options { max-width: 520px; }
+.admin-page .options th { border: 0; font-weight: 400; color: #666; }
+.admin-page .options td { border: 0; }
+.admin-page .lines td:nth-child(1) { width: 9em; }
+.admin-page .lines td:nth-child(3), .admin-page .lines td:nth-child(6) { width: 5em; }
+.admin-page .lines td:nth-child(5), .admin-page .lines td:nth-child(7) { width: 8em; }
+.admin-page .totals { max-width: 360px; margin-left: auto; }
+.admin-page .totals th { border: 0; font-weight: 400; }
+.admin-page .labels td input { min-width: 16em; }
+.admin-page .quote-edit > button, .admin-page .quote-edit > a { justify-self: start; }
+.admin-page .product h2 button { font-size: .9rem; font-weight: 400; vertical-align: middle; }

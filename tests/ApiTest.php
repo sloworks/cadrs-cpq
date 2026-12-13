@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use Cpq\Core\Money;
 use Cpq\Http\App;
 use Cpq\Infra\Db;
 use Cpq\Infra\FileStore;
@@ -78,6 +79,22 @@ $app->handle('PUT', '/api/admin/products/table-basic/labels', [], $admin, json_e
 $fi = $json($app->handle('GET', '/api/products/table-basic', ['lang' => 'fi'], [], ''));
 check($fi['inputs'][0]['label'] === 'Pöydän pituus' && $fi['inputs'][1]['label'] === 'Leveys', 'admin label wins, package label otherwise');
 check($fi['inputs'][3]['rows'][2]['label'] === 'Lasi', 'row labels from package');
+check($app->handle('PUT', '/api/admin/products/table-basic/labels', [], $admin, json_encode(['language' => 'fi', 'labels' => ['product' => 'Ruokapöytä', 'row:top:glass' => 'Karkaistu lasi', 'input:nope' => 'x', 'bad target' => 'y']]))->status === 422
+    && $json($app->handle('GET', '/api/products/table-basic', ['lang' => 'fi'], [], ''))['product']['name'] === 'Pöytä', 'a bad target saves none of the edits');
+$app->handle('PUT', '/api/admin/products/table-basic/labels', [], $admin, json_encode(['language' => 'fi', 'labels' => ['product' => 'Ruokapöytä', 'row:top:glass' => 'Karkaistu lasi', 'input:gone' => 'Vanha']]));
+$fi = $json($app->handle('GET', '/api/products/table-basic', ['lang' => 'fi'], [], ''));
+check($fi['product']['name'] === 'Ruokapöytä' && $fi['inputs'][3]['rows'][2]['label'] === 'Karkaistu lasi', 'product name and choice edited');
+$sheet = $json($app->handle('GET', '/api/admin/products/table-basic/labels', [], $admin, ''));
+$byTarget = array_column($sheet['items'], null, 'target');
+check($sheet['version'] === $version && in_array('fi', $sheet['languages'], true) && $byTarget['input:length']['edits']['fi'] === 'Pöydän pituus'
+    && $byTarget['row:top:glass']['package']['fi'] === 'Lasi' && $sheet['orphans'] === [['target' => 'input:gone', 'edits' => ['fi' => 'Vanha']]], 'label sheet: package beside edits, orphans apart');
+
+$app->handle('POST', "/api/admin/packages/table-basic/{$s2['version']}/publish", [], $admin, '');
+$fi = $json($app->handle('GET', '/api/products/table-basic', ['lang' => 'fi'], [], ''));
+check($fi['product']['version'] === $s2['version'] && $fi['inputs'][0]['label'] === 'Pöydän pituus' && $fi['product']['name'] === 'Ruokapöytä', 'label edits survive a new package version');
+$app->handle('PUT', '/api/admin/products/table-basic/labels', [], $admin, json_encode(['target' => 'product', 'language' => 'fi', 'text' => '']));
+check($json($app->handle('GET', '/api/products/table-basic', ['lang' => 'fi'], [], ''))['product']['name'] === 'Pöytä', 'an empty edit brings back the package label');
+$app->handle('POST', "/api/admin/packages/table-basic/$version/publish", [], $admin, '');
 
 // Prices
 $app->handle('PUT', '/api/admin/price-lists/default', [], $admin, json_encode([
@@ -195,6 +212,44 @@ check(str_starts_with($app->handle('GET', "/api/admin/quotes/{$q2['id']}/pdf", [
 $db->prepare('UPDATE quotes SET valid_until = ? WHERE id = ?')->execute(['2020-01-01', $q2['id']]);
 preg_match('#t=(\w+)#', end($mailer->sent)->text, $lm2);
 check($app->handle('POST', "/api/quotes/{$q2['id']}/accept", [], [], json_encode(['t' => $lm2[1]]))->status === 422, 'an expired quote cannot be accepted');
+
+// Order handler edits a quote before it goes out
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['autoSendQuotes' => true]));
+$mailer->sent = [];
+$q3 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'name' => 'C', 'email' => 'c@exmaple.com',
+    'image' => 'data:image/jpeg;base64,' . base64_encode($jpeg)])));
+preg_match('#t=(\w+)#', $mailer->sent[0]->text, $lm3);
+$e = $json($app->handle('GET', "/api/admin/quotes/{$q3['id']}", [], $session, ''));
+check($e['status'] === 'sent' && $e['quantity'] === 1 && count($e['price']['lines']) === 4 && $e['options'][0][0] === 'Length', 'admin reads the quote to edit');
+$edit = ['customerName' => 'C', 'customerEmail' => 'c@example.com', 'quantity' => 2, 'validUntil' => gmdate('Y-m-d', time() + 30 * 86400), 'message' => 'Oiled top included.',
+    'discount' => 1000, 'missing' => [], 'lines' => array_merge($e['price']['lines'], [['code' => '', 'label' => 'Delivery to Espoo', 'unit' => 'order', 'factor' => 1, 'unitAmount' => 4000, 'vatPercent' => 25.5]])];
+$edit['lines'][1]['unitAmount'] = 18000;
+check($app->handle('PUT', "/api/admin/quotes/{$q3['id']}", [], $session, json_encode($edit))->status === 401, 'an edit needs the X-CPQ-Admin header');
+$bad = $edit;
+$bad['lines'][0]['vatPercent'] = 120;
+$r = $app->handle('PUT', "/api/admin/quotes/{$q3['id']}", [], $write, json_encode($bad));
+check($r->status === 422 && str_contains($json($r)['error'], 'Line 1'), 'a wrong line is named');
+$mailer->sent = [];
+$r = $app->handle('PUT', "/api/admin/quotes/{$q3['id']}", [], $write, json_encode($edit));
+$e2 = $json($r);
+// Lines × 2 (604 SEK + 1.62 m² × 20 SEK less on the oak = 571.60) + 40 delivery once = 1183.20, less 10.00 discount
+check($r->status === 200 && $e2['price']['net'] === 118320 && $e2['price']['discount'] === 1000 && $e2['price']['gross'] === 118320 - 1000 + (int) round((118320 - 1000) * 0.255),
+    'edited lines, quantity, a once-per-order line and a discount are priced');
+check($e2['status'] === 'requested' && $e2['customerEmail'] === 'c@example.com' && $e2['editedBy'] === 'a@shop.test' && $mailer->sent === [], 'an edited quote waits to be sent again, nothing emailed');
+check($app->handle('GET', "/api/quotes/{$q3['id']}", ['t' => $lm3[1]], [], '')->status === 404, 'the old accept link stops working after an edit');
+$pdf3 = $app->handle('GET', "/api/admin/quotes/{$q3['id']}/pdf", [], $session, '')->body;
+preg_match_all('#/FlateDecode >>\nstream\n(.*?)\nendstream#s', $pdf3, $streams);
+$text3 = implode('', array_map(fn ($z) => (string) @gzuncompress($z), $streams[1]));
+check(str_contains($pdf3, '/Subtype /Image /Width 64') && str_contains($text3, '(Oiled top included.) Tj') && str_contains($text3, '(Delivery to Espoo) Tj'), 'the PDF is printed again with the picture, message and new line');
+$app->handle('POST', "/api/admin/quotes/{$q3['id']}/send", [], $write, '');
+$sent3 = end($mailer->sent);
+preg_match('#t=(\w+)#', $sent3->text, $lm3);
+check($sent3->to === 'c@example.com' && str_contains($sent3->text, 'Oiled top included.') && str_contains($sent3->text, Money::format($e2['price']['gross'], 'SEK')), 'the edited quote is emailed with the message and new total');
+check($json($app->handle('POST', "/api/quotes/{$q3['id']}/accept", [], [], json_encode(['t' => $lm3[1]])))['status'] === 'accepted', 'the new link accepts');
+check($app->handle('PUT', "/api/admin/quotes/{$q3['id']}", [], $write, json_encode($edit))->status === 422, 'an accepted quote cannot be edited');
+$past = $edit;
+$past['validUntil'] = '2020-01-01';
+check($app->handle('PUT', "/api/admin/quotes/{$q2['id']}", [], $write, json_encode($past))->status === 422, 'valid until cannot be in the past');
 
 check($app->handle('POST', '/api/admin/logout', [], $session, '')->status === 200 && $app->handle('GET', '/api/admin/products', [], $session, '')->status === 401, 'sign out ends the session');
 

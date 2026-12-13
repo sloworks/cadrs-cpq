@@ -1,7 +1,7 @@
 import { call } from './api';
 import { fromFolder, fromZip, type PackageFiles } from './package-reader';
 
-/** Admin pages: sign-in, quotes, products (package upload and publish), prices, extras, settings. */
+/** Admin pages: sign-in, quotes (with editing), products (package upload, publish, labels), prices, extras, settings. */
 
 type Attrs = Record<string, string | boolean | undefined>;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string)[]) => {
@@ -26,8 +26,18 @@ interface Me { signedIn: boolean; email: string | null; needsSetup: boolean; pri
 interface Quote {
   id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productName: string; quantity: number;
   customerName: string; customerEmail: string; note: string | null; currency: string; gross: number; missing: string[];
-  validUntil: string; sentAt: string | null; acceptedAt: string | null;
+  validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null;
 }
+type Unit = 'each' | 'm2' | 'fixed' | 'order';
+interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number }
+interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number }
+interface QuoteDetail {
+  id: string; status: Quote['status']; expired: boolean; createdAt: string; productId: string; productName: string; partNumber: string | null;
+  options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; price: QuotePrice;
+  validUntil: string; message: string | null; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; editedBy: string | null;
+}
+interface LabelItem { target: string; what: string; package: Record<string, string>; edits: Record<string, string> }
+interface LabelSheet { productId: string; version: string; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
 interface Product { id: string; name: string; published: string | null; versions: { version: string; status: string; createdAt: string; files: number; bytes: number }[] }
 interface PriceLine { code: string; label: string | null; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
 interface Discount { label?: string; percent?: number; amount?: number; minNet: number }
@@ -93,14 +103,15 @@ const pages: Record<string, [string, (main: HTMLElement) => Promise<void>]> = {
 };
 
 async function route(): Promise<void> {
-  const name = location.hash.slice(1) in pages ? location.hash.slice(1) : 'quotes';
+  const editing = /^#quote\/([A-Za-z0-9]+)$/.exec(location.hash)?.[1];
+  const name = editing ? 'quotes' : location.hash.slice(1) in pages ? location.hash.slice(1) : 'quotes';
   const signOut = el('button', { type: 'button', class: 'link' }, 'Sign out');
   signOut.addEventListener('click', async () => { await admin('POST', '/logout'); location.reload(); });
   const nav = el('nav', {}, ...Object.entries(pages).map(([k, [label]]) => el('a', { href: `#${k}`, class: k === name ? 'current' : undefined }, label)),
     el('span', { class: 'who' }, me.email ?? ''), signOut);
   const main = el('section', {}, 'Loading…');
   root.replaceChildren(nav, main);
-  try { await pages[name][1](main); } catch (e) { main.replaceChildren(); flash(main, (e as Error).message); }
+  try { await (editing ? quoteEditPage(main, editing) : pages[name][1](main)); } catch (e) { main.replaceChildren(); flash(main, (e as Error).message); }
 }
 
 async function quotesPage(main: HTMLElement): Promise<void> {
@@ -109,6 +120,7 @@ async function quotesPage(main: HTMLElement): Promise<void> {
   const rows = quotes.map((q) => {
     const actions = el('td', {}, el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'PDF'));
     if (q.status !== 'accepted') {
+      actions.append(' ', el('a', { href: `#quote/${q.id}` }, 'Edit'));
       const send = el('button', { type: 'button' }, q.status === 'sent' ? 'Send again' : 'Send to customer');
       send.addEventListener('click', async () => {
         if (!confirm(`Email quote ${q.id} to ${q.customerEmail}?`)) return;
@@ -122,12 +134,189 @@ async function quotesPage(main: HTMLElement): Promise<void> {
       el('td', {}, q.customerName, el('br'), el('a', { href: `mailto:${q.customerEmail}` }, q.customerEmail), ...(q.note ? [el('div', { class: 'note' }, q.note)] : [])),
       el('td', {}, `${q.quantity} × ${q.productName}`),
       el('td', { class: 'n' }, money(q.gross, q.currency), ...(q.missing.length ? [el('div', { class: 'error' }, `Not priced: ${q.missing.join(', ')}`)] : [])),
-      el('td', {}, status(q)),
+      el('td', {}, status(q), ...(q.editedAt ? [el('div', { class: 'hint' }, `Edited ${q.editedAt.slice(0, 10)}`)] : [])),
       actions);
   });
   main.replaceChildren(el('h1', {}, 'Quotes'), quotes.length
     ? el('table', {}, el('thead', {}, el('tr', {}, ...['Date (UTC)', 'Quote', 'Customer', 'Product', 'Total', 'Status', ''].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows))
     : el('p', {}, 'No quotes yet.'));
+}
+
+const UNITS: [Unit, string][] = [['each', 'pcs per product'], ['m2', 'm² per product'], ['fixed', 'once per product'], ['order', 'once per order']];
+
+/** The browser's figures are a preview; the server prices the saved quote again. */
+function previewTotals(lines: QuoteLine[], quantity: number, discount: number): { net: number; discount: number; vat: number; gross: number } {
+  const nets = lines.map((l) => Math.round(l.unitAmount * l.factor) * (l.unit === 'order' ? 1 : quantity));
+  const net = nets.reduce((a, b) => a + b, 0);
+  const d = Math.max(0, Math.min(discount, net));
+  const vat = Math.round(lines.reduce((sum, l, i) => sum + (net > 0 ? nets[i] - d * nets[i] / net : 0) * l.vatPercent / 100, 0));
+  return { net, discount: d, vat, gross: net - d + vat };
+}
+
+async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
+  const q = await admin<QuoteDetail>('GET', `/quotes/${id}`);
+  const cur = q.price.currency;
+  const back = el('a', { href: '#quotes' }, '← Quotes');
+  if (q.status === 'accepted') {
+    main.replaceChildren(back, el('h1', {}, `Quote ${q.id}`), el('p', {}, `The customer accepted this quote on ${q.acceptedAt?.slice(0, 10)}; it cannot be changed.`));
+    return;
+  }
+  const name = input({ value: q.customerName, required: true });
+  const email = input({ type: 'email', value: q.customerEmail, required: true });
+  const quantity = input({ type: 'number', min: '1', max: '100000', step: '1', value: String(q.quantity), class: 'n', required: true });
+  const discount = input({ value: major(q.price.discount, cur), class: 'n', inputmode: 'decimal' });
+  const validUntil = input({ type: 'date', value: q.validUntil < new Date().toISOString().slice(0, 10) ? '' : q.validUntil, min: new Date().toISOString().slice(0, 10), required: true });
+  const message = el('textarea', { rows: '3', maxlength: '4000' }) as HTMLTextAreaElement;
+  message.value = q.message ?? '';
+  const lines = el('tbody');
+  const missingBox = el('p');
+  const totals = el('table', { class: 'totals' });
+  let missing = [...q.price.missing];
+
+  const readLine = (tr: HTMLTableRowElement): QuoteLine => {
+    const [code, label, factor, amount, vat] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
+    const f = Number(factor.replace(',', '.'));
+    const v = Number(vat.replace(',', '.'));
+    return { code, label, unit: tr.querySelector('select')!.value as Unit, factor: f, unitAmount: minor(amount || '0', cur), vatPercent: v };
+  };
+  const readLines = () => [...lines.rows].map(readLine);
+
+  const refresh = () => {
+    let t;
+    let ls: QuoteLine[];
+    try {
+      ls = readLines();
+      const qty = Math.max(1, Math.floor(Number(quantity.value) || 1));
+      [...lines.rows].forEach((tr, i) => {
+        const l = ls[i];
+        tr.querySelector('.amount')!.textContent = Number.isFinite(l.factor) ? money(Math.round(l.unitAmount * l.factor) * (l.unit === 'order' ? 1 : qty), cur) : '';
+      });
+      t = previewTotals(ls, qty, minor(discount.value || '0', cur));
+    } catch { totals.replaceChildren(el('tr', {}, el('td', { class: 'error' }, 'Check the amounts.'))); return; }
+    const row = (k: string, v: number, strong = false) => el('tr', {}, el('th', {}, k), el('td', { class: 'n' }, strong ? el('strong', {}, money(v, cur)) : money(v, cur)));
+    totals.replaceChildren(row('Subtotal', t.net), ...(t.discount ? [row('Discount', -t.discount)] : []), row('Total excluding VAT', t.net - t.discount), row('VAT', t.vat), row('Total', t.gross, true));
+    const priced = new Set(ls.map((l) => l.code));
+    const open = missing.filter((c) => !priced.has(c));
+    missingBox.replaceChildren(...(open.length ? [el('span', { class: 'error' }, 'Not priced: '), ...open.flatMap((c) => {
+      const price = el('button', { type: 'button' }, `Price ${c}`);
+      price.addEventListener('click', () => { lineRow({ code: c, label: c, unit: 'each', factor: 1, unitAmount: 0, vatPercent: lines.rows.length ? readLine(lines.rows[0]).vatPercent : 25.5 }); refresh(); });
+      const drop = el('button', { type: 'button', class: 'link', title: `Leave ${c} off the quote` }, '✕');
+      drop.addEventListener('click', () => { missing = missing.filter((m) => m !== c); refresh(); });
+      return [price, drop, ' '];
+    })] : []));
+  };
+
+  const lineRow = (l: QuoteLine) => {
+    const unit = el('select', {}, ...UNITS.map(([v, t]) => el('option', { value: v }, t))) as HTMLSelectElement;
+    unit.value = l.unit;
+    const remove = el('button', { type: 'button', class: 'link', title: 'Remove' }, '✕');
+    const tr = el('tr', {},
+      el('td', {}, input({ value: l.code, class: 'code', maxlength: '64' })),
+      el('td', {}, input({ value: l.label, required: true, maxlength: '255' })),
+      el('td', {}, input({ value: String(l.factor), class: 'n', inputmode: 'decimal', required: true })),
+      el('td', {}, unit),
+      el('td', {}, input({ value: major(l.unitAmount, cur), class: 'n', inputmode: 'decimal', required: true })),
+      el('td', {}, input({ value: String(l.vatPercent), class: 'n', inputmode: 'decimal', required: true })),
+      el('td', { class: 'n amount' }),
+      el('td', {}, remove));
+    remove.addEventListener('click', () => { tr.remove(); refresh(); });
+    lines.append(tr);
+  };
+  q.price.lines.forEach(lineRow);
+  const add = el('button', { type: 'button' }, 'Add line');
+  add.addEventListener('click', () => { lineRow({ code: '', label: '', unit: 'order', factor: 1, unitAmount: 0, vatPercent: q.price.lines[0]?.vatPercent ?? 25.5 }); refresh(); });
+
+  const save = el('button', { type: 'submit', class: 'primary', value: 'save' }, 'Save');
+  const saveSend = el('button', { type: 'submit', value: 'send' }, 'Save and send to customer');
+  const form = el('form', { class: 'quote-edit' },
+    back,
+    el('h1', {}, `Quote ${q.id}`),
+    el('p', { class: 'hint' }, `Requested ${q.createdAt.slice(0, 16).replace('T', ' ')} UTC. `,
+      q.status === 'sent' ? `Sent ${q.sentAt?.slice(0, 10)}: saving gives the customer a new accept link, and the one they have stops working. Send it again after saving.` : 'Not sent to the customer yet.',
+      ...(q.editedAt ? [` Last edited ${q.editedAt.slice(0, 16).replace('T', ' ')} by ${q.editedBy}.`] : []), ' ',
+      el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'Current PDF')),
+    el('div', { class: 'pair-grid' },
+      el('label', {}, 'Customer name', name), el('label', {}, 'Customer email', email)),
+    ...(q.note ? [el('p', { class: 'note' }, `Customer's message: ${q.note}`)] : []),
+    el('h2', {}, `${q.productName}${q.partNumber ? ` (${q.partNumber})` : ''}`),
+    el('table', { class: 'options' }, el('tbody', {}, ...q.options.map(([k, v]) => el('tr', {}, el('th', {}, k), el('td', {}, v))))),
+    el('p', { class: 'hint' }, 'The configuration comes from the customer\'s choices and the 3D model; to change it, the customer requests a new quote.'),
+    el('label', { class: 'inline' }, 'Quantity ', quantity),
+    el('h2', {}, 'Price lines'),
+    el('table', { class: 'lines' }, el('thead', {}, el('tr', {}, ...['Code', 'Description', 'Quantity', 'Unit', `Unit price (${cur})`, 'VAT %', 'Amount', ''].map((h) => el('th', {}, h)))), lines),
+    add, missingBox,
+    el('label', { class: 'inline' }, `Discount (${cur}) `, discount),
+    totals,
+    el('label', {}, 'Valid until ', validUntil),
+    el('label', {}, 'Message to the customer, on the PDF and in the email', message),
+    el('p', {}, save, ' ', saveSend));
+  form.addEventListener('input', refresh);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const send = (ev as SubmitEvent).submitter === saveSend;
+    try {
+      const ls = readLines();
+      ls.forEach((l, i) => { if (!Number.isFinite(l.factor) || !Number.isFinite(l.vatPercent)) throw new Error(`Line ${i + 1}: quantity and VAT must be numbers.`); });
+      if (send && !confirm(`Save and email quote ${q.id} to ${email.value}?`)) return;
+      await admin('PUT', `/quotes/${q.id}`, {
+        customerName: name.value, customerEmail: email.value, quantity: Number(quantity.value), lines: ls,
+        discount: minor(discount.value || '0', cur), missing, validUntil: validUntil.value, message: message.value,
+      });
+      if (send) await admin('POST', `/quotes/${q.id}/send`);
+      if (send) { location.hash = '#quotes'; return; }
+      await quoteEditPage(main, id);
+      flash(main, 'Saved. The PDF is printed again.', true);
+    } catch (e) { flash(form, (e as Error).message); }
+  });
+  main.replaceChildren(form);
+  refresh();
+}
+
+/** Labels the customer reads: the package's from CADrs, unless the admin wrote one; an edit stays over new package versions. */
+async function labelsEditor(box: HTMLElement, productId: string, language?: string): Promise<void> {
+  const sheet = await admin<LabelSheet>('GET', `/products/${encodeURIComponent(productId)}/labels`);
+  const lang = language ?? sheet.defaultLanguage;
+  const langs = sheet.languages.includes(lang) ? sheet.languages : [...sheet.languages, lang];
+  const pick = el('select', {}, ...langs.map((l) => el('option', { value: l }, l))) as HTMLSelectElement;
+  pick.value = lang;
+  pick.addEventListener('change', () => labelsEditor(box, productId, pick.value));
+  const newLang = input({ placeholder: 'e.g. sv', size: '5', pattern: '[a-z]{2}(-[A-Z]{2})?' });
+  const addLang = el('button', { type: 'button' }, 'Add language');
+  addLang.addEventListener('click', () => { if (/^[a-z]{2}(-[A-Z]{2})?$/.test(newLang.value)) labelsEditor(box, productId, newLang.value); else flash(box, 'A language is a code like sv or en-GB.'); });
+
+  const fields = new Map<string, HTMLInputElement>();
+  const rows = sheet.items.map((it) => {
+    const fromPackage = it.package[lang];
+    const shown = fromPackage ?? it.package[sheet.defaultLanguage] ?? Object.values(it.package)[0] ?? '';
+    const f = input({ value: it.edits[lang] ?? '', placeholder: shown, maxlength: '255' });
+    fields.set(it.target, f);
+    return el('tr', {}, el('td', {}, it.what), el('td', {}, fromPackage ?? el('span', { class: 'hint' }, `${shown} (no ${lang} label in the package)`)), el('td', {}, f));
+  });
+  const orphans = sheet.orphans.map((o) => {
+    const drop = el('button', { type: 'button' }, 'Remove');
+    drop.addEventListener('click', async () => {
+      try {
+        for (const l of Object.keys(o.edits)) await admin('PUT', `/products/${encodeURIComponent(productId)}/labels`, { target: o.target, language: l, text: '' });
+        await labelsEditor(box, productId, lang);
+      } catch (e) { flash(box, (e as Error).message); }
+    });
+    return el('li', {}, el('code', {}, o.target), ` ${Object.entries(o.edits).map(([l, t]) => `${l}: ${t}`).join(', ')} `, drop);
+  });
+  const form = el('form', { class: 'labels' },
+    el('p', {}, 'Language ', pick, ' ', newLang, ' ', addLang),
+    el('p', { class: 'hint' }, `From package version ${sheet.version}. Your label wins over the package's and stays when a new version is uploaded; leave it empty to use the package's.`),
+    el('table', {}, el('thead', {}, el('tr', {}, ...['', 'From CADrs', `Your label (${lang})`].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows)),
+    ...(orphans.length ? [el('p', { class: 'hint' }, 'Edits for options this package no longer has:'), el('ul', {}, ...orphans)] : []),
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save labels')));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await admin('PUT', `/products/${encodeURIComponent(productId)}/labels`, { language: lang, labels: Object.fromEntries([...fields].map(([t, f]) => [t, f.value])) });
+      await labelsEditor(box, productId, lang);
+      flash(box, 'Labels saved.', true);
+    } catch (e) { flash(form, (e as Error).message); }
+  });
+  box.replaceChildren(form);
 }
 
 async function productsPage(main: HTMLElement): Promise<void> {
@@ -158,22 +347,28 @@ async function productsPage(main: HTMLElement): Promise<void> {
   zip.addEventListener('change', () => zip.files?.[0] && upload(() => fromZip(zip.files![0])));
   folder.addEventListener('change', () => folder.files?.length && upload(() => fromFolder(folder.files!)));
 
-  const list = products.map((p) => el('div', { class: 'product' },
-    el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, 'open page') : 'not published'),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['Version', 'Uploaded (UTC)', 'Files', 'Size', 'Status', ''].map((h) => el('th', {}, h)))),
-      el('tbody', {}, ...p.versions.map((v) => {
-        const action = el('td', {});
-        if (v.version === p.published) action.append('Published');
-        else if (v.status === 'ready') {
-          const b = el('button', { type: 'button' }, 'Publish');
-          b.addEventListener('click', async () => {
-            try { await admin('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/publish`); productsPage(main); } catch (e) { flash(main, (e as Error).message); }
-          });
-          action.append(b);
-        } else action.append('Upload again to finish');
-        return el('tr', {}, el('td', {}, el('code', {}, v.version)), el('td', {}, v.createdAt.slice(0, 16).replace('T', ' ')),
-          el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status), action);
-      })))));
+  const list = products.map((p) => {
+    const labels = el('div');
+    const editLabels = el('button', { type: 'button' }, 'Edit labels');
+    editLabels.addEventListener('click', () => labelsEditor(labels, p.id).catch((e) => flash(labels, (e as Error).message)));
+    return el('div', { class: 'product' },
+      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, 'open page') : 'not published', ' ', editLabels),
+      labels,
+      el('table', {}, el('thead', {}, el('tr', {}, ...['Version', 'Uploaded (UTC)', 'Files', 'Size', 'Status', ''].map((h) => el('th', {}, h)))),
+        el('tbody', {}, ...p.versions.map((v) => {
+          const action = el('td', {});
+          if (v.version === p.published) action.append('Published');
+          else if (v.status === 'ready') {
+            const b = el('button', { type: 'button' }, 'Publish');
+            b.addEventListener('click', async () => {
+              try { await admin('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/publish`); productsPage(main); } catch (e) { flash(main, (e as Error).message); }
+            });
+            action.append(b);
+          } else action.append('Upload again to finish');
+          return el('tr', {}, el('td', {}, el('code', {}, v.version)), el('td', {}, v.createdAt.slice(0, 16).replace('T', ' ')),
+            el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status), action);
+        }))));
+  });
   main.replaceChildren(el('h1', {}, 'Products'),
     el('fieldset', { class: 'upload' }, el('legend', {}, 'Upload a package from CADrs'),
       el('label', {}, '.cadrs-product file ', zip), el('label', {}, 'or a folder with product.json ', folder),

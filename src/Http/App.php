@@ -41,7 +41,8 @@ use Cpq\Infra\UploadError;
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
  *   GET  /api/admin/products                        products with their package versions
- *   PUT  /api/admin/products/{id}/labels            {target, language, text}
+ *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
+ *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
  *   GET  /api/admin/price-lists/{id}
  *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}
  *   GET  /api/admin/options                         commercial options
@@ -49,6 +50,8 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/settings
  *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults
  *   GET  /api/admin/quotes
+ *   GET  /api/admin/quotes/{id}                     the quote with its price lines, for editing
+ *   PUT  /api/admin/quotes/{id}                     {quantity, lines, discount, missing, validUntil, message, customerName, customerEmail}
  *   GET  /api/admin/quotes/{id}/pdf
  *   POST /api/admin/quotes/{id}/send                email the quote to the customer
  */
@@ -91,7 +94,7 @@ final class App
                 if (!$this->isAdmin($method, $headers)) {
                     return Response::error('Sign in as admin.', 401);
                 }
-                return $this->admin($method, $sub, $body, $bodyFile);
+                return $this->admin($method, $sub, $body, $bodyFile, $this->auth->session($this->sessionCookie($headers)) ?? 'admin token');
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body);
@@ -155,6 +158,7 @@ final class App
             }
             $inputs[] = $out;
         }
+        $name = Labels::merge($m->product['name'] ?? null, $over['product'] ?? [], $fallback);
         $rules = [];
         foreach ($m->rules as $r) {
             if (isset($r['then']['restrict']) && ($r['enabled'] ?? true) !== false) {
@@ -163,7 +167,7 @@ final class App
             }
         }
         return [
-            'product' => ['id' => $m->id(), 'version' => $m->version(), 'name' => Labels::pick($m->product['name'] ?? null, $lang, $fallback) ?? $m->id()],
+            'product' => ['id' => $m->id(), 'version' => $m->version(), 'name' => $name[$lang] ?? $name[$fallback] ?? reset($name) ?: $m->id()],
             'inputs' => $inputs,
             'rules' => $rules,
             'combinations' => array_values(array_filter($m->combinations, fn ($c) => in_array($c['key'], $m->builtKeys(), true))),
@@ -351,7 +355,7 @@ final class App
         return '';
     }
 
-    private function admin(string $method, string $path, string $body, ?string $bodyFile): Response
+    private function admin(string $method, string $path, string $body, ?string $bodyFile, string $adminEmail): Response
     {
         // The front controller streams PUT bodies to a file; JSON routes read it back.
         if ($body === '' && $bodyFile !== null && !str_contains($path, '/files/') && filesize($bodyFile) < 1_000_000) {
@@ -380,8 +384,13 @@ final class App
         }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
             $b = $this->jsonBody($body);
-            $this->labels->set($m[1], (string) ($b['target'] ?? ''), (string) ($b['language'] ?? ''), (string) ($b['text'] ?? ''));
+            $texts = is_array($b['labels'] ?? null) ? $b['labels'] : [(string) ($b['target'] ?? '') => (string) ($b['text'] ?? '')];
+            $this->labels->setMany($m[1], (string) ($b['language'] ?? ''), $texts);
             return Response::json(['ok' => true]);
+        }
+        if ($method === 'GET' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
+            $labels = $this->labelSheet($m[1]);
+            return $labels === null ? Response::error('This product has no package yet.', 404) : Response::json($labels);
         }
         if ($method === 'GET' && $path === '/products') {
             return Response::json($this->packages->products());
@@ -406,6 +415,13 @@ final class App
         if ($method === 'GET' && $path === '/quotes') {
             return Response::json($this->quotes->list());
         }
+        if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
+            $quote = $this->quotes->forAdmin($m[1]);
+            return $quote === null ? Response::error('Not found.', 404) : Response::json($quote);
+        }
+        if ($method === 'PUT' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
+            return Response::json($this->quotes->edit($m[1], $this->jsonBody($body), $adminEmail));
+        }
         if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)/pdf$#', $path, $m)) {
             $pdf = $this->quotes->pdf($m[1]);
             return $pdf === null ? Response::error('Not found.', 404) : self::pdf($pdf, $m[1]);
@@ -423,6 +439,52 @@ final class App
             return Response::json(['ok' => true]);
         }
         return Response::error('Not found.', 404);
+    }
+
+    /**
+     * Every label of the product's published package (else its newest ready one) beside the
+     * admin's edits. Edits whose input or option the package no longer has are listed as orphans.
+     * @return array<string,mixed>|null
+     */
+    private function labelSheet(string $productId): ?array
+    {
+        $manifest = $this->packages->publishedManifest($productId);
+        if ($manifest === null) {
+            foreach ($this->packages->products() as $p) {
+                // Versions come newest first.
+                $ready = $p['id'] === $productId ? array_values(array_filter($p['versions'], fn ($v) => $v['status'] === 'ready')) : [];
+                if ($ready !== []) {
+                    $manifest = $this->packages->manifest($productId, $ready[0]['version']);
+                }
+            }
+        }
+        if ($manifest === null) {
+            return null;
+        }
+        $fallback = (string) ($this->config['defaultLanguage'] ?? 'en');
+        $over = $this->labels->overrides($productId);
+        $items = [['target' => 'product', 'what' => 'Product name', 'package' => Labels::normalize($manifest->product['name'] ?? null, $fallback)]];
+        foreach ($manifest->inputs as $id => $in) {
+            $label = Labels::normalize($in['label'] ?? null, $fallback);
+            $items[] = ['target' => "input:$id", 'what' => 'Option', 'package' => $label];
+            foreach ($in['type'] === 'list' ? $in['rows'] : [] as $row) {
+                $items[] = ['target' => "row:$id:{$row['id']}", 'what' => 'Choice of ' . ($label[$fallback] ?? reset($label) ?: $id), 'package' => Labels::normalize($row['label'] ?? null, $fallback)];
+            }
+        }
+        $languages = [$fallback];
+        foreach ($items as &$item) {
+            $item['edits'] = (object) ($over[$item['target']] ?? []);
+            $languages = array_merge($languages, array_keys($item['package']), array_keys($over[$item['target']] ?? []));
+            unset($over[$item['target']]);
+        }
+        unset($item);
+        $orphans = [];
+        foreach ($over as $target => $edits) {
+            $orphans[] = ['target' => $target, 'edits' => $edits];
+            $languages = array_merge($languages, array_keys($edits));
+        }
+        return ['productId' => $productId, 'version' => $manifest->version(), 'defaultLanguage' => $fallback,
+            'languages' => array_values(array_unique($languages)), 'items' => $items, 'orphans' => $orphans];
     }
 
     /** @return array{currency:string,pricing:\Cpq\Core\Pricing}|null */
