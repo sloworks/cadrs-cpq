@@ -611,7 +611,7 @@ export class ViewerApp {
   /** Shows a drawing in place of the 3D view; `path` gives its type by extension. */
   async openDrawing(bytes: Uint8Array, path: string): Promise<void> {
     const kind = this.opts.drawings?.kind(path);
-    if (!kind || !this.opts.drawings) throw new Error(`${path} is not a drawing this viewer shows (PDF, SVG, PNG, JPEG).`);
+    if (!kind || !this.opts.drawings) throw new Error(`${path} is not a drawing this viewer shows (PDF, DXF, SVG, PNG, JPEG).`);
     if (!this.drawingView) {
       this.drawingView = this.opts.drawings.create(() => this.closeDrawing());
       this.stage.append(this.drawingView.el);
@@ -619,6 +619,7 @@ export class ViewerApp {
     this.drawingView.el.hidden = false;
     this.el.classList.add('cv-showing-drawing');
     this.drawing = { view: this.drawingView, path };
+    this.el.classList.toggle('cv-no-model', !this.core.hasModel);
     await this.drawingView.open(bytes, kind);
     this.core.emit('drawing');
   }
@@ -627,7 +628,7 @@ export class ViewerApp {
     if (!this.drawingView) return;
     this.drawingView.close();
     this.drawingView.el.hidden = true;
-    this.el.classList.remove('cv-showing-drawing');
+    this.el.classList.remove('cv-showing-drawing', 'cv-no-model');
     if (this.drawing) {
       this.drawing = null;
       this.core.emit('drawing');

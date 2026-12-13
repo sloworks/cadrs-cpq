@@ -101,3 +101,5 @@
 .cv-check { display: inline-flex; gap: 4px; align-items: center; color: var(--cv-muted); }
 .cv-notes-status.error { color: #b42318; }
 .cv-author { flex: 1; }
+/* A drawing opened on its own: no model, so no model panels or 3D tools. */
+.cv-no-model .cv-side, .cv-no-model .cv-right, .cv-no-model .cv-bottom, .cv-no-model .cv-toolbar > :not(:first-child) { display: none; }
