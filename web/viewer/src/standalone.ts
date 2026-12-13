@@ -25,11 +25,11 @@ const app = new ViewerApp(root, {
 
 (window as unknown as { cadrsViewer: ViewerApp }).cadrsViewer = app;
 
-const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.pdf,.svg,.png,.jpg,.jpeg', hidden: '' }) as HTMLInputElement;
+const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.pdf,.dxf,.svg,.png,.jpg,.jpeg', hidden: '' }) as HTMLInputElement;
 const message = h('p', 'cv-drop-msg');
 const drop = h('div', 'cv-drop',
   h('h1', {}, 'CADrs viewer'),
-  h('p', {}, 'Drop a .cadrs-product file or its folder here, or a drawing (PDF, SVG, PNG).'),
+  h('p', {}, 'Drop a .cadrs-product file or its folder here, or a drawing (PDF, DXF, SVG, PNG).'),
   button('Choose a file', 'Open a file from this computer', () => picker.click()),
   h('p', 'cv-muted', 'The file is opened in your browser and is not uploaded anywhere.'),
   message,

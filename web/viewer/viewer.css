@@ -71,3 +71,5 @@
   .cv-side, .cv-right { width: auto; max-height: 30vh; border: 0; border-top: 1px solid var(--cv-line); order: 2; }
   .cv-middle { min-height: 55vh; }
 }
+/* A drawing opened on its own: no model, so no model panels or 3D tools. */
+.cv-no-model .cv-side, .cv-no-model .cv-right, .cv-no-model .cv-bottom, .cv-no-model .cv-toolbar > :not(:first-child) { display: none; }

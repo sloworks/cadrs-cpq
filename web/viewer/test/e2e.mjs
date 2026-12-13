@@ -141,6 +141,15 @@ await check('a shared view link opens the same view', async () => {
   assert.equal(await page.locator('.cv-tree .cv-row.hidden').count(), 1);
 });
 
+await check('a DXF drawing opens on its own', async () => {
+  await page.goto(`${base}/viewer.html`);
+  const dxf = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '100', '21', '50', '31', '0',
+    '0', 'CIRCLE', '8', '0', '10', '50', '20', '25', '30', '0', '40', '10', '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  await page.locator('input[type=file]').setInputFiles({ name: 'part.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+  await page.waitForSelector('.cv-drawing[data-rendered]', { timeout: 15000 });
+  assert.ok(await page.locator('.cv-sheet img').count());
+});
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('e2e passed');

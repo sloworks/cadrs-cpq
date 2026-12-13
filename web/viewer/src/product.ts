@@ -61,7 +61,7 @@ export class Product {
   drawings(): DrawingEntry[] {
     const out = [...(this.manifest.drawings ?? [])];
     for (const p of this.source.list?.() ?? []) {
-      if (p.startsWith('drawings/') && /\.(pdf|svg|png|jpe?g)$/i.test(p) && !out.some((d) => d.file === p)) {
+      if (p.startsWith('drawings/') && /\.(pdf|dxf|svg|png|jpe?g)$/i.test(p) && !out.some((d) => d.file === p)) {
         out.push({ name: p.slice('drawings/'.length).replace(/\.[^.]+$/, ''), file: p });
       }
     }

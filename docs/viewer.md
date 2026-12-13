@@ -20,7 +20,8 @@ CPQ's wrapper.
 | `section.ts` | Up to three cutting planes with caps in each part's colour (stencil) |
 | `measure.ts` | Distance, edge length/radius/diameter, angle, minimum distance between parts |
 | `geometry.ts` | Pure maths: explode offsets, edge chains, circle fit |
-| `drawings.ts` | PDF (pdf.js, loaded only when a drawing opens), SVG, PNG, JPEG sheets. Standalone only |
+| `drawings.ts` | PDF (pdf.js) and DXF, each loaded only when such a drawing opens, and SVG, PNG, JPEG sheets. Standalone only |
+| `dxf.ts` | DXF to SVG: the entities CADrs's DXF export writes, blocks and dimensions included |
 | `platform.ts` | Saved settings, file download, clipboard: a desktop shell supplies its own |
 | `ui.ts` | `ViewerApp`: the panels around the core |
 | `standalone.ts` | The standalone page: drag-and-drop, file picker, `?src=` |
@@ -40,8 +41,8 @@ hidden parts carry over where part ids match.
 ## What it opens
 
 The `.cadrs-product` ZIP, the same files as a folder (dropped, or on a server with
-`viewer.html?src=<url of product.json or of the .cadrs-product>`), and on their own a PDF, SVG, PNG
-or JPEG drawing. `#view=<base64url JSON>` in the address opens a saved view. Nothing is uploaded.
+`viewer.html?src=<url of product.json or of the .cadrs-product>`), and on their own a PDF, DXF, SVG,
+PNG or JPEG drawing (CADrs exports PDF, DXF, PNG and JPEG). `#view=<base64url JSON>` in the address opens a saved view. Nothing is uploaded.
 
 It reads CADrs's `product.json` version 1 (sloworks/cadrs PR 29) and both BOM shapes: CADrs's
 inline `bom` rows and the CPQ's `combinations/<key>/bom.json`. A combination's model is its
@@ -61,12 +62,12 @@ GLB. CADrs writes none of them yet: they are on CADrs's `docs/work/cpq.md`.
 | combination or `bom.json` | `parts: {partId: {name, partNumber, material, mass, volume, properties, circles}}` | Properties panel; `circles` (`center`, `normal`, `radius`) make hole measures exact |
 | combination, `bom.json` or manifest | `explode: [{parts, direction, distance, order}]` | Designed explode steps (else automatic from the centre) |
 | manifest | `namedViews: [{name, camera: {position, target, up, projection, height}, hidden, isolated, section: [{normal, offset, flip}], explode, configuration}]` | Views from the file |
-| manifest | `drawings: [{name, file, label}]` | Drawings list; a ZIP's `drawings/*.pdf` show up without it |
+| manifest | `drawings: [{name, file, label}]` | Drawings list; a ZIP's `drawings/*` (PDF, DXF, SVG, PNG, JPEG) show up without it |
 
 ## Tests
 
 ```sh
-cd web && npm test                 # format, ZIP, explode, edge chains (node)
+cd web && npm test                 # format, ZIP, explode, edge chains, DXF (node)
 python3 tools/make-sample-package.py public/samples/table.cadrs-product --small
 python3 tools/make-sample-package.py public/samples/table --small
 php -S 127.0.0.1:8123 -t public &
@@ -77,4 +78,4 @@ node web/viewer/test/e2e.mjs http://127.0.0.1:8123   # standalone page in Chromi
 
 Markup and comments (decided: a separate notes file the user downloads and opens beside the model),
 user views shared through a server, an indented BOM (needs assembly levels in the BOM), dragging a
-section plane in the 3D view (the panel slider moves it), and SVG export from CADrs.
+section plane in the 3D view (the panel slider moves it), DXF hatches and layers off/on.

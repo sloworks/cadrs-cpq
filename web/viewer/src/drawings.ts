@@ -1,19 +1,20 @@
 /**
- * Drawing sheets: PDF (through pdf.js, loaded only when a drawing opens), SVG, PNG and JPEG, with
+ * Drawing sheets: PDF (through pdf.js) and DXF (drawn as SVG), both loaded only when such a
+ * drawing opens, and SVG, PNG and JPEG, with
  * wheel zoom, drag pan and page buttons. Only the standalone page imports this, so the CPQ
  * bundle stays without pdf.js.
  */
 
-export type DrawingKind = 'pdf' | 'svg' | 'png' | 'jpg';
+export type DrawingKind = 'pdf' | 'dxf' | 'svg' | 'png' | 'jpg';
 
 export function drawingKind(path: string): DrawingKind | null {
   const ext = path.split(/[?#]/)[0].split('.').pop()?.toLowerCase();
-  if (ext === 'pdf' || ext === 'svg' || ext === 'png') return ext;
+  if (ext === 'pdf' || ext === 'dxf' || ext === 'svg' || ext === 'png') return ext;
   if (ext === 'jpg' || ext === 'jpeg') return 'jpg';
   return null;
 }
 
-const MIME: Record<DrawingKind, string> = { pdf: 'application/pdf', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg' };
+const MIME: Record<DrawingKind, string> = { pdf: 'application/pdf', dxf: 'image/svg+xml', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg' };
 const MAX_PX = 8192;
 
 type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
@@ -86,11 +87,16 @@ export class DrawingView {
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', import.meta.url).href;
       this.pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
     } else {
+      if (kind === 'dxf') {
+        const { dxfToSvg } = await import('./dxf');
+        bytes = new TextEncoder().encode(dxfToSvg(new TextDecoder().decode(bytes)));
+      }
       this.url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: MIME[kind] }));
       const img = new Image();
       img.src = this.url;
       await img.decode();
       this.image = img;
+      this.el.dataset.rendered = '1';
     }
     await this.goto(1);
   }
@@ -145,9 +151,10 @@ export class DrawingView {
   }
 
   private place(): void {
+    // Sized rather than scaled, so SVG redraws sharp at every zoom.
     Object.assign(this.sheet.style, {
-      width: `${this.base.w}px`, height: `${this.base.h}px`,
-      transform: `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.zoom})`,
+      width: `${this.base.w * this.zoom}px`, height: `${this.base.h * this.zoom}px`,
+      transform: `translate(${this.pan.x}px, ${this.pan.y}px)`,
     });
     if (this.pdf) {
       clearTimeout(this.renderTimer);

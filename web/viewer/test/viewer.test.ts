@@ -140,3 +140,32 @@ test('the viewer imports nothing from the CPQ', async () => {
     for (const m of text.matchAll(/from '([^']+)'/g)) assert.ok(!m[1].startsWith('../'), `${f} imports ${m[1]}`);
   }
 });
+
+const DXF = [
+  '0', 'SECTION', '2', 'BLOCKS',
+  '0', 'BLOCK', '2', 'BOLT', '10', '0', '20', '0', '30', '0',
+  '0', 'CIRCLE', '8', '0', '10', '0', '20', '0', '30', '0', '40', '2',
+  '0', 'ENDBLK',
+  '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LINE', '8', '0', '62', '1', '10', '0', '20', '0', '30', '0', '11', '100', '21', '0', '31', '0',
+  '0', 'ARC', '8', '0', '10', '50', '20', '0', '30', '0', '40', '10', '50', '0', '51', '180',
+  '0', 'LWPOLYLINE', '8', '0', '90', '2', '70', '0', '10', '0', '20', '20', '42', '1', '10', '20', '20', '20',
+  '0', 'TEXT', '8', '0', '10', '5', '20', '40', '30', '0', '40', '3.5', '1', 'Table <A>',
+  '0', 'MTEXT', '8', '0', '10', '5', '20', '60', '30', '0', '40', '2.5', '71', '1', '1', '{\\fArial;Ø50}\\PSecond',
+  '0', 'INSERT', '8', '0', '2', 'BOLT', '10', '80', '20', '30', '30', '0',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\n');
+
+test('DXF drawings become SVG with their lines, arcs, text and blocks', async () => {
+  const { dxfToSvg, mtextLines } = await import('../src/dxf');
+  const svg = dxfToSvg(DXF);
+  assert.match(svg, /<line x1="0" y1="0" x2="100" y2="0" stroke="#ff0000"/);
+  assert.match(svg, /<path d="M60 0A10 10 0 0 1 40 0"/);
+  assert.match(svg, /A10 10 0 0 1 20 20/, 'bulge 1 is a half circle');
+  assert.match(svg, /Table &lt;A&gt;/);
+  assert.match(svg, /<g transform="matrix\(1 0 0 1 80 30\)"><circle cx="0" cy="0" r="2"/);
+  assert.match(svg, /viewBox="-[\d.]+ -[\d.]+ [\d.]+ [\d.]+" width="[\d.]+mm"/);
+  assert.deepEqual(mtextLines('{\\fArial;Ø50}\\PSecond %%c10'), ['Ø50', 'Second Ø10']);
+  assert.throws(() => dxfToSvg('0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF'), /nothing to draw/);
+});
