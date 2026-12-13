@@ -104,7 +104,10 @@ final class App
         $inputs = [];
         foreach ($m->inputs as $id => $in) {
             $label = Labels::merge($in['label'] ?? null, $over["input:$id"] ?? [], $fallback);
-            $out = array_intersect_key($in, array_flip(['id', 'type', 'unit', 'default', 'min', 'max', 'step', 'allowed']));
+            $out = array_intersect_key($in, array_flip(['id', 'type', 'kind', 'default', 'min', 'max', 'step', 'allowed']));
+            if ($in['type'] === 'value' && $in['kind'] !== 'number') {
+                $out['unit'] = $in['kind'] === 'length' ? 'mm' : 'deg';
+            }
             $out['label'] = $label[$lang] ?? $label[$fallback] ?? $id;
             if ($in['type'] === 'list') {
                 $out['rows'] = array_map(function (array $row) use ($id, $over, $lang, $fallback) {
@@ -114,10 +117,13 @@ final class App
             }
             $inputs[] = $out;
         }
-        $rules = array_values(array_map(
-            fn ($r) => ['when' => $r['when'], 'require' => $r['require'], 'message' => $r['message'] ?? null],
-            array_filter($m->rules, fn ($r) => $r['kind'] === 'restrict'),
-        ));
+        $rules = [];
+        foreach ($m->rules as $r) {
+            if (isset($r['then']['restrict']) && ($r['enabled'] ?? true) !== false) {
+                $rules[] = ['name' => $r['name'], 'when' => $r['when'] ?? ['always' => true], 'then' => $r['then'],
+                    'message' => Labels::pick($r['message'] ?? null, $lang, $fallback)];
+            }
+        }
         return [
             'product' => ['id' => $m->id(), 'version' => $m->version(), 'name' => Labels::pick($m->product['name'] ?? null, $lang, $fallback) ?? $m->id()],
             'inputs' => $inputs,

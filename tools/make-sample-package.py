@@ -151,7 +151,7 @@ def main():
             for H in heights:
                 for top in TOPS:
                     if top == "glass" and L > 1800:
-                        continue  # restrict rule glass-max
+                        continue  # the rule "Glass up to 1800"
                     key = f"{L}_{W}_{H}_{top}"
                     model, bom = build(L, W, H, top)
                     for name, data in ((f"combinations/{key}.glb", model),
@@ -166,21 +166,22 @@ def main():
         "format": "cadrs-cpq-package",
         "formatVersion": 0,
         "product": {"id": "table-basic", "version": "sample.1" if not small else "sample-small.1",
-                    "name": {"en": "Table", "fi": "Pöytä"}, "cadrsDocument": "table.cadrs", "units": "mm"},
+                    "name": {"en": "Table", "fi": "Pöytä"}, "cadrsDocument": "table.cadrs"},
         "inputs": [
-            {"id": "length", "label": {"en": "Length", "fi": "Pituus"}, "type": "value", "unit": "mm", "default": 1800,
+            {"id": "length", "label": {"en": "Length", "fi": "Pituus"}, "type": "value", "kind": "length", "default": 1800,
              **({"allowed": lengths} if small else {"min": lmin, "max": lmax, "step": 100})},
-            {"id": "width", "label": {"en": "Width", "fi": "Leveys"}, "type": "value", "unit": "mm", "default": 900,
+            {"id": "width", "label": {"en": "Width", "fi": "Leveys"}, "type": "value", "kind": "length", "default": 900,
              **({"allowed": widths} if small else {"min": wmin, "max": wmax, "step": 100})},
-            {"id": "height", "label": {"en": "Height", "fi": "Korkeus"}, "type": "value", "unit": "mm", "default": 740, "allowed": heights},
+            {"id": "height", "label": {"en": "Height", "fi": "Korkeus"}, "type": "value", "kind": "length", "default": 740, "allowed": heights},
             {"id": "top", "label": {"en": "Top", "fi": "Kansi"}, "type": "list", "default": "oak",
              "rows": [{"id": k, "label": {"en": v[0], "fi": v[1]}} for k, v in TOPS.items()]},
         ],
         "rules": [
-            {"id": "six-legs", "kind": "drive", "when": "length > 2000", "set": {"legs": 6},
-             "message": "Tables over 2000 mm get 6 legs."},
-            {"id": "glass-max", "kind": "restrict", "when": "top == 'glass'", "require": "length <= 1800",
-             "message": "Glass tops are made up to 1800 mm."},
+            {"name": "Six legs", "when": {"input": "length", "op": ">", "value": 2000},
+             "then": {"drive": "legs", "value": 6}},
+            {"name": "Glass up to 1800", "when": {"input": "top", "op": "=", "value": "glass"},
+             "then": {"restrict": "length", "max": 1800},
+             "message": {"en": "Glass tops are made up to 1800 mm.", "fi": "Lasikansia tehdään 1800 mm asti."}},
         ],
         "bomColumns": ["partNumber", "description", "quantity", "material", "areaM2"],
         "combinations": {"keyInputs": ["length", "width", "height", "top"], "count": len(files) // 2},

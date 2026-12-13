@@ -5,7 +5,7 @@ namespace Cpq\Core;
 
 /**
  * Checks a customer's option values against a package: limits, allowed values,
- * restrict rules, and whether a pre-built combination exists.
+ * the rules, and whether a pre-built combination exists.
  */
 final class Configurator
 {
@@ -31,14 +31,7 @@ final class Configurator
         }
 
         if ($messages === []) {
-            foreach ($this->manifest->rules as $rule) {
-                if ($rule['kind'] !== 'restrict') {
-                    continue;
-                }
-                if (Expression::evaluate($rule['when'], $clean) && !Expression::evaluate($rule['require'], $clean)) {
-                    $messages[] = (string) ($rule['message'] ?? 'This combination is not available.');
-                }
-            }
+            $messages = Rules::check($this->manifest->rules, $this->manifest->inputs, $clean);
         }
 
         $key = self::key($this->manifest->keyInputs, $clean);
@@ -67,7 +60,7 @@ final class Configurator
         return implode('_', $parts);
     }
 
-    private static function number(int|float $v): string
+    public static function number(int|float $v): string
     {
         if ((float) (int) $v === (float) $v) {
             return (string) (int) $v;
@@ -95,24 +88,15 @@ final class Configurator
                     return [$raw, "$name: enter a number."];
                 }
                 $v = (float) $raw;
-                $unit = isset($in['unit']) ? ' ' . $in['unit'] : '';
-                if (isset($in['allowed'])) {
-                    foreach ($in['allowed'] as $a) {
-                        if (abs((float) $a - $v) < 1e-9) {
-                            return [$v, null];
-                        }
+                $error = ValueLimits::fromArray($in)->check($v, $in['kind']);
+                if ($error !== null) {
+                    return [$v, "$name: $error."];
+                }
+                if (isset($in['step']) && !isset($in['allowed'])) {
+                    $steps = ($v - (float) $in['min']) / (float) $in['step'];
+                    if (abs($steps - round($steps)) > 1e-6) {
+                        return [$v, "$name: " . ValueLimits::show($v, $in['kind']) . ' is not in steps of ' . ValueLimits::show((float) $in['step'], $in['kind']) . ' from ' . ValueLimits::show((float) $in['min'], $in['kind']) . '.'];
                     }
-                    $list = implode(', ', array_map(fn ($a) => self::number((float) $a), $in['allowed']));
-                    return [$v, "$name: choose one of $list$unit."];
-                }
-                $min = (float) $in['min'];
-                $max = (float) $in['max'];
-                if ($v < $min || $v > $max) {
-                    return [$v, "$name: " . self::number($min) . ' to ' . self::number($max) . "$unit."];
-                }
-                $steps = ($v - $min) / (float) $in['step'];
-                if (abs($steps - round($steps)) > 1e-6) {
-                    return [$v, "$name: in steps of " . self::number((float) $in['step']) . "$unit."];
                 }
                 return [$v, null];
         }

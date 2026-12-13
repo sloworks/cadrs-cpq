@@ -63,6 +63,10 @@ final class Manifest
             }
             $type = $in['type'] ?? null;
             if ($type === 'value') {
+                $kind = $in['kind'] ?? null;
+                if (!in_array($kind, ['length', 'angle', 'number'], true)) {
+                    throw new ManifestError("Value input $id needs kind length (mm), angle (degrees) or number.");
+                }
                 $stepped = isset($in['allowed']) || (isset($in['min'], $in['max'], $in['step']));
                 if (!$stepped) {
                     throw new ManifestError("Value input $id needs either allowed values or min, max and step.");
@@ -73,13 +77,18 @@ final class Manifest
                 if (isset($in['step']) && (float) $in['step'] <= 0) {
                     throw new ManifestError("Value input $id needs a step above 0.");
                 }
+                $limits = ValueLimits::fromArray($in);
+                $problem = $limits->problem($kind) ?? (isset($in['default']) ? $limits->check((float) $in['default'], $kind) : null);
+                if ($problem !== null) {
+                    throw new ManifestError("Value input $id: $problem.");
+                }
             } elseif ($type === 'list') {
                 if (!is_array($in['rows'] ?? null) || $in['rows'] === []) {
                     throw new ManifestError("List input $id has no rows.");
                 }
                 foreach ($in['rows'] as $row) {
-                    if (!is_string($row['id'] ?? null) || !preg_match('/^[A-Za-z0-9-]+$/', $row['id'])) {
-                        throw new ManifestError("A row of list input $id has an id other than letters, digits and -.");
+                    if (!is_string($row['id'] ?? null) || !preg_match('/^[A-Za-z0-9_-]+$/', $row['id'])) {
+                        throw new ManifestError("A row of list input $id has an id other than letters, digits, _ and -.");
                     }
                 }
             } elseif ($type !== 'checkbox') {
@@ -88,25 +97,7 @@ final class Manifest
             $inputs[$id] = $in;
         }
 
-        $rules = [];
-        foreach ($d['rules'] ?? [] as $i => $r) {
-            $kind = $r['kind'] ?? null;
-            if (!in_array($kind, ['drive', 'restrict'], true) || !is_string($r['when'] ?? null)) {
-                throw new ManifestError("rules[$i] needs kind drive or restrict, and a when condition.");
-            }
-            if ($kind === 'restrict' && !is_string($r['require'] ?? null)) {
-                throw new ManifestError("Restrict rule rules[$i] needs a require condition.");
-            }
-            $exprs = $kind === 'restrict' ? [$r['when'], $r['require']] : [$r['when']];
-            foreach ($exprs as $expr) {
-                foreach (Expression::identifiers($expr) as $ref) {
-                    if (!isset($inputs[$ref])) {
-                        throw new ManifestError("Rule " . ($r['id'] ?? $i) . " refers to unknown input $ref.");
-                    }
-                }
-            }
-            $rules[] = $r;
-        }
+        $rules = Rules::validate(array_values($d['rules'] ?? []), $inputs);
 
         $keyInputs = $d['combinations']['keyInputs'] ?? array_keys($inputs);
         foreach ($keyInputs as $k) {

@@ -11,7 +11,7 @@ combination. The CPQ shows the models, checks the rules, prices the BOM, and sto
 
 | Path | What |
 | --- | --- |
-| `src/Core` | Pure logic: manifest, rule expressions, combination keys, labels, pricing. No IO. |
+| `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing. No IO. |
 | `src/Infra` | Database, file store by sha256, package upload, price lists, label edits |
 | `src/Http/App.php` | JSON API (routes are listed at the top of the file) |
 | `public/` | Web root: `index.html`, `api.php`, `.htaccess`, built `assets/` |

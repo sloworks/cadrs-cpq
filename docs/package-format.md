@@ -48,15 +48,14 @@ chosen folder this way; later CADrs can call the same endpoints directly.
     "version": "2026-12-20.1",
     "name": "Table",
     "cadrsDocument": "table.cadrs",
-    "cadrsVersion": "V3",
-    "units": "mm"
+    "cadrsVersion": "V3"
   },
   "inputs": [
-    { "id": "length", "label": { "en": "Length", "fi": "Pituus" }, "type": "value", "unit": "mm",
+    { "id": "length", "label": { "en": "Length", "fi": "Pituus" }, "type": "value", "kind": "length",
       "default": 1600, "min": 800, "max": 2400, "step": 100 },
-    { "id": "width", "label": "Width", "type": "value", "unit": "mm",
+    { "id": "width", "label": "Width", "type": "value", "kind": "length",
       "default": 900, "min": 600, "max": 1200, "step": 100 },
-    { "id": "height", "label": "Height", "type": "value", "unit": "mm",
+    { "id": "height", "label": "Height", "type": "value", "kind": "length",
       "default": 740, "allowed": [720, 740, 900] },
     { "id": "top", "label": "Top", "type": "list", "default": "oak",
       "rows": [
@@ -66,12 +65,13 @@ chosen folder this way; later CADrs can call the same endpoints directly.
       ] }
   ],
   "rules": [
-    { "id": "six-legs", "kind": "drive",
-      "when": "length > 2000", "set": { "legs": 6 },
-      "message": "Tables over 2000 mm get 6 legs." },
-    { "id": "glass-max", "kind": "restrict",
-      "when": "top == 'glass'", "require": "length <= 1800",
-      "message": "Glass tops are made up to 1800 mm." }
+    { "name": "Six legs",
+      "when": { "input": "length", "op": ">", "value": 2000 },
+      "then": { "drive": "legs", "value": 6 } },
+    { "name": "Glass up to 1800",
+      "when": { "input": "top", "op": "=", "value": "glass" },
+      "then": { "restrict": "length", "max": 1800 },
+      "message": { "en": "Glass tops are made up to 1800 mm." } }
   ],
   "bomColumns": ["partNumber", "description", "quantity", "material", "areaM2"],
   "combinations": {
@@ -103,28 +103,65 @@ the new package. With no label at all, the CPQ shows the input `id` until the ad
 
 | type | fields |
 | --- | --- |
-| `value` | `unit`, `default`, and either `min`/`max`/`step` or `allowed` (list) |
-| `list` | `rows` with `id` (CADrs list row) and `label` |
+| `value` | `kind`, `default`, `min`, `max`, `allowed`, `step` |
+| `list` | `rows` with `id` (the CADrs row name) and `label`; `default` is a row id |
 | `checkbox` | `default` (true/false) |
 
-For option B every `value` input must be stepped (`step` or `allowed`), so the set of combinations is finite.
+A `value` input is CADrs's Value input with its `ValueLimits` (sloworks/cadrs PR 27, part of #850):
+
+- `kind` is CADrs's `ValueKind`: `length` (mm), `angle` (degrees) or `number`. Values are always in
+  those units, as CADrs stores them; there is no `unit` field.
+- `min` and `max` include their ends; `allowed` lists the values it may take. Both may be given, and
+  then every allowed value must lie in the range. Values are equal up to rounding (1e-9 relative),
+  as in CADrs.
+- `step` is not in CADrs: the pre-build command adds it (or exports `allowed`) so that the set of
+  combinations is finite. Every `value` input needs `allowed`, or `min`, `max` and `step`.
+- A refused value gets CADrs's message with the input's label in front: "Length: 3000 mm is above
+  the maximum, 2400 mm."
 
 ### Rules (technical, from CADrs, upstream #850)
 
-| kind | meaning |
-| --- | --- |
-| `limit` | covered by `min`/`max`/`allowed` on the input; no separate rule needed |
-| `drive` | when the condition holds, CADrs sets a derived value (not a customer option) |
-| `restrict` | when `when` holds, `require` must also hold, or the combination is refused with `message` |
+`rules` is CADrs's rules list for the configuration (spec: `docs/work/studio/config-rules.md` in
+sloworks/cadrs, PR 27), exported as it is: an ordered list, each rule with a `name`, `enabled`
+(default true), a condition `when` (default always) and an effect `then`.
 
-Expressions use input ids, numbers, quoted strings, `== != < <= > >=`, `and`, `or`, `not`, parentheses.
-The CPQ only evaluates `restrict` rules (to show the message); CADrs has already applied `drive`
-rules in the pre-built files. Commercial rules (prices, delivery, discounts) are never in the package.
+Conditions:
+
+| JSON | meaning |
+| --- | --- |
+| `{ "always": true }` | always |
+| `{ "input": "length", "op": ">", "value": 2000 }` | an input, or a value driven by an earlier rule, compared with a value. `op`: `=` `≠` `<` `≤` `>` `≥` (or `!=` `<=` `>=`). Numbers compare as values; a list row id and true/false take only `=` and `≠`. |
+| `{ "input": …, "op": …, "expression": "2 * #width" }` | compared with a CADrs expression; the CPQ cannot evaluate it |
+| `{ "feature": "Pocket 1", "suppressed": true }` | a feature suppressed or not |
+| `{ "all": […] }`, `{ "any": […] }`, `{ "not": {…} }` | combinations |
+
+Effects:
+
+| JSON | meaning |
+| --- | --- |
+| `{ "drive": "legs", "value": 6 }` or `{ "drive": "legs", "expression": "…" }` | drive an input or column to a value |
+| `{ "suppress": "Pocket 1", "suppressed": true }` | drive a feature's suppression |
+| `{ "restrict": "length", "min": …, "max": …, "allowed": […] }` | restrict an input to a range (ends included) or allowed values; a list input takes `allowed` row ids only |
+
+`message` (optional, a label like the inputs') is what the customer reads when the rule refuses a
+combination; without it the CPQ shows the rule's name and CADrs's message: "Glass up to 1800:
+Length: 2000 mm is above the maximum, 1800 mm."
+
+The CPQ runs the rules as CADrs does: in order, each condition seeing the earlier drives, and every
+matched restriction then applies to the final values. CADrs has already applied the drives in the
+pre-built files, so the CPQ uses them only to evaluate later conditions. A condition it cannot know
+(a feature, an expression, a value driven by an expression) skips that rule; the combination lookup
+still refuses what CADrs did not build. Commercial rules (prices, delivery, discounts) are never in
+the package.
+
+In format v0 a rule may not drive a customer option (an entry of `inputs`): the combination key
+would then not be what the customer chose. CADrs's own spec leaves open whether a drive wins over a
+typed value.
 
 ### Combination key
 
 Input values in `keyInputs` order, joined with `_`, booleans as `0`/`1`:
-`1600_900_740_oak`. Only allowed combinations (all `restrict` rules pass) are built: in the
+`1600_900_740_oak`. Only allowed combinations (no rule refuses them) are built: in the
 example, 17 lengths × 7 widths × 3 heights × 2 wooden tops + 11 lengths × 7 × 3 glass tops = 945.
 The CPQ checks a combination by looking it up, and uses the rules only to explain why one is missing.
 
@@ -149,6 +186,18 @@ Phase 0 measures the real sizes against this budget.
 }
 ```
 
+BOM columns are CADrs's BOM properties (`get_bom` columns) in camelCase: Part number →
+`partNumber`, Description → `description`, Quantity → `quantity`, Material → `material`; any other
+property is exported the same way (Area m² → `areaM2`).
+
 The CPQ prices BOM rows by `priceCode` when a row has one, otherwise by `partNumber`, and can use
 quantities such as `areaM2` for formulas. `priceCode` lets many part numbers share one price, for
 example every oak top size priced per m² under `TOP-OAK`.
+
+## Open
+
+- A list row's `id` is its CADrs row name and goes into file names, so it may hold only letters,
+  digits, `_` and `-`. Either CADrs row names follow that, or the export adds a separate `name`.
+- CADrs conditions compare with expressions (`2 * #width`); the CPQ evaluates only plain values.
+- CADrs's product package and pre-build commands are not in sloworks/cadrs yet (checked 2026-12-13):
+  once pushed, check their output against this page.

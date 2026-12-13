@@ -2,33 +2,69 @@
 declare(strict_types=1);
 
 use Cpq\Core\Configurator;
-use Cpq\Core\Expression;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 use Cpq\Core\ManifestError;
 use Cpq\Core\Pricing;
+use Cpq\Core\Rules;
+use Cpq\Core\ValueLimits;
 
-// Expression
-$v = ['length' => 1900.0, 'top' => 'glass', 'drawer' => true];
-check(Expression::evaluate("top == 'glass'", $v), 'string equality');
-check(!Expression::evaluate('length <= 1800', $v), 'number comparison');
-check(Expression::evaluate("top == 'oak' or (length > 1800 and drawer)", $v), 'or/and/parentheses');
-check(Expression::evaluate('not (length < 1000)', $v), 'not');
-check(Expression::identifiers("top == 'x' and length > 2") === ['top', 'length'], 'identifiers');
-throws(fn () => Expression::evaluate('colour == 1', $v), InvalidArgumentException::class, 'unknown input');
-throws(fn () => Expression::evaluate('length >', $v), InvalidArgumentException::class, 'incomplete expression');
+// ValueLimits: CADrs's checks and messages
+$l = new ValueLimits(3.0, 30.0);
+check($l->check(40.0, 'length') === '40 mm is above the maximum, 30 mm', 'above the maximum, as CADrs says it');
+check($l->check(30.0 + 1e-12, 'length') === null, 'ends included, up to rounding');
+check((new ValueLimits(null, null, [3.0, 5.0]))->check(4.0, 'length') === '4 mm is not one of the allowed values (3 mm, 5 mm)', 'allowed values');
+check((new ValueLimits(10.0, 5.0))->problem('angle') === 'the minimum, 10 deg, is above the maximum, 5 deg', 'minimum above maximum');
+check((new ValueLimits(0.0, 10.0, [20.0]))->problem('number') === 'an allowed value: 20 is above the maximum, 10', 'allowed value outside the range');
+
+// Rules: the core test from CADrs's spec (docs/work/studio/config-rules.md)
+$inputs = [
+    'material' => ['id' => 'material', 'type' => 'list', 'rows' => [['id' => 'steel'], ['id' => 'aluminium']]],
+    'thickness' => ['id' => 'thickness', 'type' => 'value', 'kind' => 'length', 'min' => 1, 'max' => 10, 'step' => 1],
+    'lid' => ['id' => 'lid', 'type' => 'checkbox'],
+];
+$rules = Rules::validate([
+    ['name' => 'Aluminium thickness', 'when' => ['input' => 'material', 'op' => '=', 'value' => 'aluminium'],
+        'then' => ['restrict' => 'thickness', 'allowed' => [3, 5]]],
+], $inputs);
+check(Rules::check($rules, $inputs, ['material' => 'aluminium', 'thickness' => 4.0, 'lid' => false])
+    === ['Aluminium thickness: thickness: 4 mm is not one of the allowed values (3 mm, 5 mm).'], 'aluminium with 4 mm refused, rule named');
+check(Rules::check($rules, $inputs, ['material' => 'aluminium', 'thickness' => 5.0, 'lid' => false]) === [], 'aluminium with 5 mm accepted');
+check(Rules::check($rules, $inputs, ['material' => 'steel', 'thickness' => 4.0, 'lid' => false]) === [], 'condition not met');
+
+// Order: a condition sees earlier drives; unknowns skip the rule; disabled rules are off.
+$rules = Rules::validate([
+    ['name' => 'Heavy', 'when' => ['all' => [['input' => 'thickness', 'op' => '>=', 'value' => 6], ['not' => ['input' => 'lid', 'op' => '=', 'value' => true]]]],
+        'then' => ['drive' => 'heavy', 'value' => true]],
+    ['name' => 'Heavy is steel', 'when' => ['input' => 'heavy', 'op' => '=', 'value' => true],
+        'then' => ['restrict' => 'material', 'allowed' => ['steel']]],
+    ['name' => 'Cut out', 'when' => ['feature' => 'Pocket 1', 'suppressed' => false],
+        'then' => ['restrict' => 'thickness', 'max' => 2]],
+    ['name' => 'Off', 'enabled' => false, 'when' => ['always' => true], 'then' => ['restrict' => 'thickness', 'max' => 1]],
+], $inputs);
+check(Rules::check($rules, $inputs, ['material' => 'aluminium', 'thickness' => 6.0, 'lid' => false])
+    === ['Heavy is steel: material: this choice is not available.'], 'a drive feeds a later condition');
+check(Rules::check($rules, $inputs, ['material' => 'aluminium', 'thickness' => 6.0, 'lid' => true]) === [], 'not, all');
+check(Rules::check($rules, $inputs, ['material' => 'steel', 'thickness' => 9.0, 'lid' => false]) === [], 'unknown feature and disabled rule skipped');
+
+throws(fn () => Rules::validate([['name' => 'x', 'then' => ['drive' => 'thickness', 'value' => 2]]], $inputs), ManifestError::class, 'drive of a customer option refused');
+throws(fn () => Rules::validate([['name' => 'x', 'when' => ['input' => 'lid', 'op' => '~', 'value' => 1], 'then' => ['restrict' => 'thickness', 'max' => 2]]], $inputs), ManifestError::class, 'unknown operator');
+throws(fn () => Rules::validate([['name' => 'x', 'then' => ['restrict' => 'thickness', 'min' => 5, 'max' => 2]]], $inputs), ManifestError::class, 'restriction with minimum above maximum');
+throws(fn () => Rules::validate([['name' => 'x', 'then' => ['restrict' => 'material', 'allowed' => ['gold']]]], $inputs), ManifestError::class, 'restriction to a row the list lacks');
+throws(fn () => Rules::validate([['when' => ['always' => true], 'then' => ['restrict' => 'thickness', 'max' => 2]]], $inputs), ManifestError::class, 'rule without a name');
 
 // Manifest + Configurator
 $manifest = [
     'format' => 'cadrs-cpq-package', 'formatVersion' => 0,
     'product' => ['id' => 'table-basic', 'version' => 't.1'],
     'inputs' => [
-        ['id' => 'length', 'label' => ['en' => 'Length', 'fi' => 'Pituus'], 'type' => 'value', 'unit' => 'mm', 'default' => 1600, 'min' => 800, 'max' => 2400, 'step' => 100],
-        ['id' => 'height', 'label' => 'Height', 'type' => 'value', 'unit' => 'mm', 'default' => 740, 'allowed' => [720, 740, 900]],
+        ['id' => 'length', 'label' => ['en' => 'Length', 'fi' => 'Pituus'], 'type' => 'value', 'kind' => 'length', 'default' => 1600, 'min' => 800, 'max' => 2400, 'step' => 100],
+        ['id' => 'height', 'label' => 'Height', 'type' => 'value', 'kind' => 'length', 'default' => 740, 'allowed' => [720, 740, 900]],
         ['id' => 'top', 'type' => 'list', 'rows' => [['id' => 'oak'], ['id' => 'glass']]],
     ],
     'rules' => [
-        ['id' => 'glass-max', 'kind' => 'restrict', 'when' => "top == 'glass'", 'require' => 'length <= 1800', 'message' => 'Glass tops are made up to 1800 mm.'],
+        ['name' => 'Glass up to 1800', 'when' => ['input' => 'top', 'op' => '=', 'value' => 'glass'], 'then' => ['restrict' => 'length', 'max' => 1800],
+            'message' => ['en' => 'Glass tops are made up to 1800 mm.']],
     ],
     'combinations' => ['keyInputs' => ['length', 'height', 'top']],
     'files' => [
@@ -46,18 +82,24 @@ check($r['ok'] && $r['key'] === '1600_740_oak', 'default combination is ok');
 $r = $c->check(['length' => '2000', 'top' => 'glass']);
 check(!$r['ok'] && $r['messages'] === ['Glass tops are made up to 1800 mm.'], 'restrict rule message');
 $r = $c->check(['length' => 1650]);
-check(!$r['ok'] && str_contains($r['messages'][0], 'steps of 100'), 'step check');
+check(!$r['ok'] && $r['messages'][0] === 'Length: 1650 mm is not in steps of 100 mm from 800 mm.', 'step check');
 $r = $c->check(['length' => 3000]);
-check(!$r['ok'] && $r['messages'][0] === 'Length: 800 to 2400 mm.', 'limit check uses English label');
+check(!$r['ok'] && $r['messages'][0] === 'Length: 3000 mm is above the maximum, 2400 mm.', 'limit check in CADrs words, English label');
 $r = $c->check(['height' => 730]);
-check(!$r['ok'] && str_contains($r['messages'][0], '720, 740, 900'), 'allowed values');
+check(!$r['ok'] && $r['messages'][0] === 'Height: 730 mm is not one of the allowed values (720 mm, 740 mm, 900 mm).', 'allowed values');
 $r = $c->check(['length' => 1700]);
 check(!$r['ok'] && $r['messages'] === ['This combination has no model yet.'], 'missing pre-built model');
 check(Configurator::key(['a', 'b', 'c'], ['a' => 1.5, 'b' => true, 'c' => 'x']) === '1.5_1_x', 'key formatting');
 
 $bad = $manifest;
-$bad['rules'][0]['require'] = 'width < 3';
+$bad['rules'][0]['when']['input'] = 'width';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'rule on unknown input');
+$bad = $manifest;
+$bad['inputs'][0]['default'] = 3000;
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'default outside the limits');
+$bad = $manifest;
+unset($bad['inputs'][1]['kind']);
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'value input needs a CADrs kind');
 $bad = $manifest;
 $bad['files'][0]['path'] = '../etc/passwd';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'path traversal refused');

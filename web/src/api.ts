@@ -1,13 +1,24 @@
 export interface Row { id: string; label: string }
 export interface Input {
-  id: string; label: string; type: 'value' | 'list' | 'checkbox'; unit?: string;
+  id: string; label: string; type: 'value' | 'list' | 'checkbox';
+  kind?: 'length' | 'angle' | 'number'; unit?: string;
   default?: number | string | boolean; min?: number; max?: number; step?: number;
   allowed?: number[]; rows?: Row[];
+}
+/** A condition of CADrs's rules list, as docs/package-format.md writes it. */
+export type Condition =
+  | { always: true }
+  | { input: string; op: string; value?: number | string | boolean; expression?: string }
+  | { feature: string; suppressed: boolean }
+  | { all: Condition[] } | { any: Condition[] } | { not: Condition };
+export interface RestrictRule {
+  name: string; when: Condition; message: string | null;
+  then: { restrict: string; min?: number; max?: number; allowed?: (number | string)[] };
 }
 export interface ProductConfig {
   product: { id: string; version: string; name: string };
   inputs: Input[];
-  rules: { when: string; require: string; message: string | null }[];
+  rules: RestrictRule[];
   keyInputs: string[];
   builtKeys: string[];
   currency: string | null;
