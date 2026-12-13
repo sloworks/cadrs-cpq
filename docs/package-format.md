@@ -104,6 +104,11 @@ Input values in `keyInputs` order, joined with `_`, booleans as `0`/`1`:
 example, 17 lengths × 7 widths × 3 heights × 2 wooden tops + 11 lengths × 7 × 3 glass tops = 945.
 The CPQ checks a combination by looking it up, and uses the rules only to explain why one is missing.
 
+### Size budget
+
+Each combination's GLB should be about 100-300 KB, which puts the example table at about 0.1-0.3 GB.
+Phase 0 measures the real sizes against this budget.
+
 ## combinations/&lt;key&gt;.json (BOM)
 
 ```json
@@ -125,5 +130,4 @@ for formulas (oak priced per m²).
 
 ## Open questions
 
-- GLB size budget per combination (phase 0 measures it; guess 100-300 KB).
 - Split very large combination sets into several archives, or upload combinations separately?
