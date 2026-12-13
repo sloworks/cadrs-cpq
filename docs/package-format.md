@@ -7,11 +7,11 @@ See the plan: "CPQ tool for CADrs: plan" (Claude Doc).
 
 ## What a package is
 
-One file per product version: `<product-id>-<version>.cadrspkg`, a ZIP archive. CADrs writes it;
-the admin uploads it on the CPQ admin side. The CPQ never edits it.
+A package is one product version: a folder that CADrs writes, holding a manifest and the files it lists.
+The CPQ never edits it.
 
 ```
-manifest.json            required: product, inputs, rules, BOM columns, combinations index
+manifest.json            required: product, inputs, rules, BOM columns, file list with hashes
 combinations/<key>.glb   option B: one pre-built model per allowed combination
 combinations/<key>.json  option B: BOM rows for that combination
 thumbnails/<key>.png     optional: small picture per combination
@@ -20,6 +20,22 @@ studio.cadrs             option A only (later): the studio for the in-browser vi
 
 A package is immutable. A new model version means a new package with a new `version`.
 Quotes store `product.id` + `product.version` + the combination key, so a sent quote can always be rebuilt.
+
+### Upload
+
+The package is not sent as one archive, because web hotels often limit uploads to 8-64 MB and the
+table's models come to about 0.1-0.3 GB. The manifest goes first, then each file goes on its own:
+
+1. Upload `manifest.json`. The CPQ creates the product version as `uploading` and answers with the
+   files it still needs. It compares each file's `sha256` with the files it already stores, so a file
+   that is the same as in an earlier version is reused, not sent again.
+2. Upload each needed file in its own request, under its path from the manifest. The CPQ checks its
+   size and `sha256` and refuses a file that does not match.
+3. When every listed file is stored, the version becomes `ready`, and the admin can publish it.
+
+If an upload stops, running it again sends only the files still missing. Files are stored by hash,
+so versions share the files they have in common. The admin side first offers a page that uploads a
+chosen folder this way; later CADrs can call the same endpoints directly.
 
 ## manifest.json
 
@@ -60,11 +76,19 @@ Quotes store `product.id` + `product.version` + the combination key, so a sent q
   "bomColumns": ["partNumber", "description", "quantity", "material", "areaM2"],
   "combinations": {
     "keyInputs": ["length", "width", "height", "top"],
-    "count": 945,
-    "files": "combinations/"
-  }
+    "count": 945
+  },
+  "files": [
+    { "path": "combinations/1600_900_740_oak.glb", "size": 184213,
+      "sha256": "9f2c…" },
+    { "path": "combinations/1600_900_740_oak.json", "size": 1210,
+      "sha256": "41ab…" }
+  ]
 }
 ```
+
+`files` lists every file of the package except the manifest itself, with its size in bytes and its
+SHA-256 in hex. Only two entries are shown here.
 
 ### Inputs
 
@@ -127,7 +151,3 @@ Phase 0 measures the real sizes against this budget.
 
 The CPQ prices BOM rows by `partNumber` (price lines) and can use quantities such as `areaM2`
 for formulas (oak priced per m²).
-
-## Open questions
-
-- Split very large combination sets into several archives, or upload combinations separately?
