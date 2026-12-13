@@ -3,3 +3,5 @@ storage/
 samples/
 web/node_modules/
 public/assets/app.js
+public/assets/admin.js
+public/assets/quote.js

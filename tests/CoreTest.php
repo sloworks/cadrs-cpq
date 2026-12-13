@@ -6,6 +6,8 @@ use Cpq\Core\Configurator;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 use Cpq\Core\ManifestError;
+use Cpq\Core\Money;
+use Cpq\Core\Pdf;
 use Cpq\Core\Pricing;
 use Cpq\Core\Rules;
 use Cpq\Core\ValueLimits;
@@ -152,3 +154,15 @@ $q = $p->quote($bom, [], 2);
 check($q['net'] === 97600 && $q['discount'] === 0, 'quantity 2 below discount threshold');
 $q = $p->quote($bom, [], 3);
 check($q['net'] === 146400 && $q['discount'] === 14640, '10 % discount over 1000.00');
+
+// Money, PDF
+check(Money::format(123456, 'EUR') === '1 234.56 EUR' && Money::format(1500, 'JPY') === '1 500 JPY' && Money::format(1234, 'KWD') === '1.234 KWD', 'minor units per currency');
+$pdf = new Pdf();
+check($pdf->wrap('Oak top, oiled and brushed', 70, 10) === ['Oak top, oiled', 'and brushed'] && count($pdf->wrap(str_repeat('x', 80), 100, 10)) > 1, 'wrap at spaces, cut long words');
+check(abs($pdf->width('€ ä', 10) - (5.56 + 2.78 + 5.56)) < 0.01, 'widths of Windows-1252 characters');
+$pdf->text(40, 40, 'Pöytä (oak) \\ 100 €');
+$out = $pdf->output();
+preg_match('/startxref\n(\d+)\n/', $out, $xm);
+check(str_starts_with($out, '%PDF-1.4') && substr($out, (int) $xm[1], 4) === 'xref', 'PDF ends with a cross-reference table where startxref says');
+preg_match_all('/^(\d{10}) 00000 n $/m', $out, $offsets);
+check(array_map(fn ($o) => strtok(substr($out, (int) $o, 12), "\n"), $offsets[1]) === array_map(fn ($i) => ($i + 1) . ' 0 obj', array_keys($offsets[1])), 'every object at its listed offset');

@@ -21,6 +21,7 @@ final class PackageService
     /** @return array{product:string,version:string,status:string,needed:list<string>} */
     public function startUpload(string $manifestJson): array
     {
+        $manifestJson = Manifest::canonical($manifestJson);
         $m = Manifest::fromJson($manifestJson);
         $sha = hash('sha256', $manifestJson);
         $existing = $this->versionRow($m->id(), $m->version());
@@ -102,6 +103,20 @@ final class PackageService
         $q->execute([$product, $version, $path, 'ready']);
         $sha = $q->fetchColumn();
         return $sha === false ? null : $this->files->path((string) $sha);
+    }
+
+    /** @return list<array{id:string,name:string,published:?string,versions:list<array<string,mixed>>}> */
+    public function products(): array
+    {
+        $out = [];
+        foreach ($this->db->query('SELECT id, name, published_version FROM products ORDER BY name, id')->fetchAll() as $p) {
+            $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
+            $q->execute([$p['id']]);
+            $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'versions' => array_map(fn ($v) => [
+                'version' => $v['version'], 'status' => $v['status'], 'createdAt' => $v['created_at'], 'files' => (int) $v['files'], 'bytes' => (int) $v['bytes'],
+            ], $q->fetchAll())];
+        }
+        return $out;
     }
 
     /** @return list<string> */

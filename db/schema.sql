@@ -73,18 +73,56 @@ CREATE TABLE discounts (
   min_net       BIGINT       NOT NULL
 );
 
+-- Options the customer can add that are not in the CADrs model (delivery, assembly).
+-- Priced by the price line with the same code; product_id NULL offers it on every product.
+CREATE TABLE commercial_options (
+  code       VARCHAR(64)  NOT NULL PRIMARY KEY,
+  label      VARCHAR(255) NOT NULL,
+  product_id VARCHAR(64)  NULL,
+  sort       INT          NOT NULL
+);
+
 CREATE TABLE quotes (
   id               VARCHAR(32)  NOT NULL PRIMARY KEY,
   product_id       VARCHAR(64)  NOT NULL,
   version          VARCHAR(64)  NOT NULL,
   combination_key  VARCHAR(255) NOT NULL,
   values_json      TEXT         NOT NULL,
+  extras_json      TEXT         NOT NULL,
   quantity         INT          NOT NULL,
   customer_name    VARCHAR(255) NOT NULL,
   customer_email   VARCHAR(255) NOT NULL,
+  customer_note    TEXT         NULL,
   language         VARCHAR(8)   NOT NULL,
   price_list_id    VARCHAR(32)  NOT NULL,
   price_json       TEXT         NOT NULL,
-  status           VARCHAR(16)  NOT NULL,      -- requested, sent, accepted
-  created_at       VARCHAR(25)  NOT NULL
+  product_name     VARCHAR(255) NOT NULL,
+  pdf_sha          CHAR(64)     NOT NULL,       -- the quote PDF as sent, in the file store
+  token            CHAR(32)     NOT NULL,       -- the secret in the customer's accept link
+  status           VARCHAR(16)  NOT NULL,       -- requested, sent, accepted
+  valid_until      VARCHAR(10)  NOT NULL,
+  created_at       VARCHAR(25)  NOT NULL,
+  sent_at          VARCHAR(25)  NULL,
+  accepted_at      VARCHAR(25)  NULL
+);
+
+-- Seller details, order handler email and quote defaults, edited on the admin settings page.
+CREATE TABLE settings (
+  name  VARCHAR(64) NOT NULL PRIMARY KEY,
+  value TEXT        NOT NULL
+);
+
+CREATE TABLE admin_users (
+  email         VARCHAR(255) NOT NULL PRIMARY KEY,
+  password_hash VARCHAR(255) NOT NULL,
+  failed_logins INT          NOT NULL,
+  locked_until  VARCHAR(25)  NULL,
+  created_at    VARCHAR(25)  NOT NULL
+);
+
+-- token_sha: sha256 of the session cookie's value.
+CREATE TABLE admin_sessions (
+  token_sha  CHAR(64)     NOT NULL PRIMARY KEY,
+  email      VARCHAR(255) NOT NULL,
+  expires_at VARCHAR(25)  NOT NULL
 );

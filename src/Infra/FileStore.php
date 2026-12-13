@@ -47,4 +47,18 @@ final class FileStore
             throw new \RuntimeException('Cannot write the file to storage.');
         }
     }
+
+    /** Stores bytes made here (a quote PDF) and returns their hash. */
+    public function putBytes(string $bytes): string
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'cpq');
+        try {
+            file_put_contents($tmp, $bytes);
+            $sha = hash('sha256', $bytes);
+            $this->put($tmp, $sha, strlen($bytes));
+            return $sha;
+        } finally {
+            @unlink($tmp);
+        }
+    }
 }

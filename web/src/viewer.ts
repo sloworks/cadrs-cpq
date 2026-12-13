@@ -57,9 +57,17 @@ export class Viewer {
     if (!this.framed) this.frame(model);
   }
 
-  /** PNG of the current view, for the quote. */
-  snapshot(): string {
-    return this.renderer.domElement.toDataURL('image/png');
+  /** JPEG of the current view for the quote PDF, at most 1200 px wide. */
+  snapshot(): string | null {
+    if (!this.current) return null;
+    this.renderer.render(this.scene, this.camera);
+    const src = this.renderer.domElement;
+    const scale = Math.min(1, 1200 / src.width);
+    const out = document.createElement('canvas');
+    out.width = Math.round(src.width * scale);
+    out.height = Math.round(src.height * scale);
+    out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
+    return out.toDataURL('image/jpeg', 0.85);
   }
 
   private frame(obj: THREE.Object3D): void {

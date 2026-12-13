@@ -27,3 +27,39 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .quote { display: grid; gap: 8px; margin-top: 16px; }
 .quote h2 { font-size: 1.1rem; margin: 0; }
 .quote button { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
+.quote textarea { font: inherit; padding: 6px 8px; border: 1px solid #c9c9c4; border-radius: 6px; resize: vertical; }
+.extras label { display: block; margin: 2px 0; }
+.sub { color: #666; font-size: .9rem; }
+.ok { color: #1a6b35; }
+.error { color: #a33; }
+
+/* Customer quote page */
+.quote-page main { max-width: 640px; }
+.quote-page .total { font-size: 2rem; font-weight: 700; margin: 0; }
+.accept { display: grid; gap: 10px; margin-top: 20px; padding: 16px; border: 1px solid #c9c9c4; border-radius: 8px; }
+.accept button { font: inherit; padding: 10px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
+
+/* Admin */
+.admin-page nav { display: flex; gap: 16px; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.admin-page nav a { color: inherit; text-decoration: none; padding: 4px 0; }
+.admin-page nav a.current { font-weight: 700; border-bottom: 2px solid #1d1d1b; }
+.admin-page nav .who { margin-left: auto; color: #666; font-size: .9rem; }
+.admin-page table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .92rem; }
+.admin-page th { text-align: left; font-weight: 600; color: #555; border-bottom: 1px solid #ccc; padding: 4px 6px; }
+.admin-page td { border-bottom: 1px solid #eee; padding: 4px 6px; vertical-align: top; }
+.admin-page td.n, .admin-page input.n { text-align: right; }
+.admin-page input, .admin-page select, .admin-page textarea { font: inherit; padding: 4px 6px; border: 1px solid #c9c9c4; border-radius: 4px; box-sizing: border-box; }
+.admin-page td input { width: 100%; }
+.admin-page input.code { font-family: ui-monospace, monospace; }
+.admin-page button { font: inherit; padding: 5px 10px; border: 1px solid #1d1d1b; border-radius: 4px; background: #fff; cursor: pointer; }
+.admin-page button.primary, .signin button { background: #1d1d1b; color: #fff; }
+.admin-page button.link { border: 0; background: none; padding: 0 4px; color: #555; }
+.admin-page .hint { color: #666; font-size: .9rem; }
+.admin-page .note { color: #555; font-style: italic; white-space: pre-wrap; }
+.admin-page tr.requested td:nth-child(6) { font-weight: 600; color: #a35b00; }
+.admin-page .upload { border: 1px dashed #bbb; border-radius: 8px; padding: 12px; margin-bottom: 20px; display: grid; gap: 8px; }
+.admin-page .product h2 small { color: #888; font-weight: 400; }
+.signin, .settings { display: grid; gap: 10px; max-width: 520px; }
+.signin label, .settings label { display: grid; gap: 4px; }
+.settings label.check { display: block; }
+.admin-page .pair { display: flex; gap: 4px; }

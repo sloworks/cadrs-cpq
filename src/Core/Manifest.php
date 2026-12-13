@@ -32,14 +32,21 @@ final class Manifest
     ) {
     }
 
-    /** The version is the manifest's content hash: CADrs's product.json has none. */
+    /** The version is the hash of the canonical manifest: CADrs's product.json has none. */
     public static function fromJson(string $json): self
+    {
+        $canonical = self::canonical($json);
+        return self::fromArray(json_decode($canonical, true, 64, JSON_THROW_ON_ERROR), substr(hash('sha256', $canonical), 0, 16));
+    }
+
+    /** The manifest re-encoded, so the upload tool and the admin page's upload of one package get one version. */
+    public static function canonical(string $json): string
     {
         $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         if (!is_array($data)) {
             throw new ManifestError('The manifest must be a JSON object.');
         }
-        return self::fromArray($data, substr(hash('sha256', $json), 0, 16));
+        return json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     /** @param array<string,mixed> $d */

@@ -23,6 +23,7 @@ async function start(): Promise<void> {
   const values: Values = {};
   for (const i of cfg.inputs) values[i.id] = i.default ?? (i.type === 'checkbox' ? false : i.type === 'list' ? i.rows![0].id : (i.allowed?.[0] ?? i.min!));
   let quantity = 1;
+  const extras = new Set<string>();
   let last: CheckResult | null = null;
 
   root.replaceChildren();
@@ -40,6 +41,15 @@ async function start(): Promise<void> {
     const field = el('fieldset', {}, el('legend', {}, input.label + (input.unit ? ` (${input.unit})` : '')));
     field.append(control(input, values, () => update()));
     controls.set(input.id, field);
+    options.append(field);
+  }
+  if (cfg.options.length && cfg.currency) {
+    const field = el('fieldset', { class: 'extras' }, el('legend', {}, 'Extras'));
+    for (const o of cfg.options) {
+      const c = el('input', { type: 'checkbox', value: o.code }) as HTMLInputElement;
+      c.addEventListener('change', () => { if (c.checked) extras.add(o.code); else extras.delete(o.code); update(); });
+      field.append(el('label', {}, c, ` ${o.label} `, el('span', { class: 'sub' }, `+${money(o.amount, cfg.currency)}`)));
+    }
     options.append(field);
   }
   options.append(el('label', { class: 'qty' }, 'Quantity ', (() => {
@@ -66,7 +76,7 @@ async function start(): Promise<void> {
     const mine = ++seq;
     status.textContent = '';
     try {
-      const r = await api.check(cfg.product.id, values, quantity);
+      const r = await api.check(cfg.product.id, values, quantity, [...extras]);
       if (mine !== seq) return;
       last = r;
       if (!r.ok) {
@@ -101,16 +111,21 @@ async function start(): Promise<void> {
 
   const name = el('input', { name: 'name', required: '', autocomplete: 'name', placeholder: 'Name' });
   const email = el('input', { name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'Email' });
+  const note = el('textarea', { name: 'note', rows: '2', placeholder: 'Message (optional)' }) as HTMLTextAreaElement;
   const send = el('button', { type: 'submit' }, 'Ask for a quote');
   const quoteMsg = el('p', { role: 'status' });
-  quoteForm.append(el('h2', {}, 'Quote'), name, email, send, quoteMsg);
+  quoteForm.append(el('h2', {}, 'Quote'), name, email, note, send, quoteMsg);
   quoteForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!last?.ok) return;
     send.setAttribute('disabled', '');
     try {
-      const q = await api.quote(cfg.product.id, { values, quantity, name: name.value, email: email.value, language: lang });
-      quoteMsg.textContent = `Thank you. Your quote request ${q.id} is saved, and we'll email the quote to ${email.value}.`;
+      const q = await api.quote(cfg.product.id, {
+        values, quantity, extras: [...extras], name: name.value, email: email.value, note: note.value, language: lang, image: viewer.snapshot(),
+      });
+      quoteMsg.textContent = q.status === 'sent'
+        ? `Thank you. Quote ${q.id} is on its way to ${email.value}. You can accept it online until ${q.validUntil}.`
+        : `Thank you. We have your request ${q.id} and will email the quote to ${email.value}.`;
     } catch (e) {
       quoteMsg.textContent = (e as Error).message;
     } finally {

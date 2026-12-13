@@ -57,6 +57,6 @@ final class PackageSource
             $bytes = $this->read($path);
             $data['files'][] = ['path' => $path, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
         }
-        return json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
 }

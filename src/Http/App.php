@@ -8,10 +8,15 @@ use Cpq\Core\Configurator;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 use Cpq\Core\ManifestError;
-use Cpq\Infra\Db;
+use Cpq\Infra\AdminAuth;
+use Cpq\Infra\FileStore;
 use Cpq\Infra\LabelRepository;
+use Cpq\Infra\Mailer;
+use Cpq\Infra\OptionRepository;
 use Cpq\Infra\PackageService;
 use Cpq\Infra\PriceRepository;
+use Cpq\Infra\QuoteService;
+use Cpq\Infra\SettingsRepository;
 use Cpq\Infra\UploadError;
 
 /**
@@ -19,29 +24,54 @@ use Cpq\Infra\UploadError;
  * WordPress plugin can later wrap the same class.
  *
  * Public:
- *   GET  /api/products/{id}?lang=en                 options, labels and rules of the published version
+ *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
- *   POST /api/products/{id}/quotes                  {values, quantity, name, email, language} -> stored quote
- * Admin (Authorization: Bearer <admin token>):
+ *   POST /api/products/{id}/quotes                  {values, quantity, extras?, name, email, note?, language, image?} -> stored quote
+ *   GET  /api/quotes/{id}?t=<secret>                the customer's quote, from the link in their email
+ *   GET  /api/quotes/{id}/pdf?t=<secret>
+ *   POST /api/quotes/{id}/accept                    {t}
+ * Admin sign-in (no session needed):
+ *   GET  /api/admin/me                              {signedIn, email, needsSetup, priceListId}
+ *   POST /api/admin/setup                           {token, email, password}: the first admin, with the config's admin token
+ *   POST /api/admin/login                           {email, password} -> session cookie
+ *   POST /api/admin/logout
+ * Admin (session cookie plus header X-CPQ-Admin: 1, or Authorization: Bearer <admin token>):
  *   POST /api/admin/packages                        body = product.json with files -> {version, status, needed}
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
+ *   GET  /api/admin/products                        products with their package versions
  *   PUT  /api/admin/products/{id}/labels            {target, language, text}
+ *   GET  /api/admin/price-lists/{id}
  *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}
+ *   GET  /api/admin/options                         commercial options
+ *   PUT  /api/admin/options                         [{code, label, productId?}]
+ *   GET  /api/admin/settings
+ *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults
+ *   GET  /api/admin/quotes
+ *   GET  /api/admin/quotes/{id}/pdf
+ *   POST /api/admin/quotes/{id}/send                email the quote to the customer
  */
 final class App
 {
     private PackageService $packages;
     private PriceRepository $prices;
     private LabelRepository $labels;
+    private OptionRepository $options;
+    private SettingsRepository $settings;
+    private AdminAuth $auth;
+    private QuoteService $quotes;
 
     /** @param array<string,mixed> $config */
-    public function __construct(private readonly \PDO $db, private readonly array $config, PackageService $packages)
+    public function __construct(private readonly \PDO $db, private readonly array $config, PackageService $packages, FileStore $files, Mailer $mailer)
     {
         $this->packages = $packages;
         $this->prices = new PriceRepository($db);
         $this->labels = new LabelRepository($db);
+        $this->options = new OptionRepository($db);
+        $this->settings = new SettingsRepository($db);
+        $this->auth = new AdminAuth($db);
+        $this->quotes = new QuoteService($db, $files, $mailer, $this->settings, (string) ($config['baseUrl'] ?? ''));
     }
 
     /**
@@ -54,13 +84,20 @@ final class App
         try {
             $path = '/' . trim($path, '/');
             if (str_starts_with($path, '/api/admin/')) {
-                if (!$this->isAdmin($headers)) {
+                $sub = substr($path, strlen('/api/admin'));
+                if (in_array($sub, ['/me', '/setup', '/login', '/logout'], true)) {
+                    return $this->signIn($method, $sub, $headers, $body);
+                }
+                if (!$this->isAdmin($method, $headers)) {
                     return Response::error('Sign in as admin.', 401);
                 }
-                return $this->admin($method, substr($path, strlen('/api/admin')), $body, $bodyFile);
+                return $this->admin($method, $sub, $body, $bodyFile);
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body);
+            }
+            if (preg_match('#^/api/quotes/([A-Za-z0-9]+)(/pdf|/accept)?$#', $path, $m)) {
+                return $this->customerQuote($method, $m[1], $m[2] ?? '', $query, $body);
             }
             return Response::error('Not found.', 404);
         } catch (ManifestError | UploadError | \InvalidArgumentException | \JsonException $e) {
@@ -131,7 +168,48 @@ final class App
             'rules' => $rules,
             'combinations' => array_values(array_filter($m->combinations, fn ($c) => in_array($c['key'], $m->builtKeys(), true))),
             'currency' => $this->priceList()['currency'] ?? null,
+            'options' => $this->offeredOptions($m->id()),
         ];
+    }
+
+    /** Commercial options offered on this product that have a price line. @return list<array{code:string,label:string,amount:int}> */
+    private function offeredOptions(string $productId): array
+    {
+        $list = $this->prices->get((string) ($this->config['priceList'] ?? 'default'));
+        $amounts = array_column($list['lines'] ?? [], 'amount', 'code');
+        $out = [];
+        foreach ($this->options->forProduct($productId) as $o) {
+            if (isset($amounts[$o['code']])) {
+                $out[] = ['code' => $o['code'], 'label' => $o['label'], 'amount' => (int) $amounts[$o['code']]];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Each customer option as "label, value" in English, for the quote PDF.
+     * @param array<string,mixed> $values @return list<array{0:string,1:string}>
+     */
+    private function describe(Manifest $m, array $values): array
+    {
+        $out = [];
+        foreach ($this->publicConfig($m, 'en')['inputs'] as $in) {
+            $v = $values[$in['id']] ?? null;
+            $text = match ($in['type']) {
+                'checkbox' => $v ? 'Yes' : 'No',
+                'list' => (function () use ($in, $v) {
+                    foreach ($in['rows'] as $r) {
+                        if ($r['id'] === $v) {
+                            return $r['label'];
+                        }
+                    }
+                    return (string) $v;
+                })(),
+                default => Configurator::number((float) $v) . (isset($in['unit']) ? ' ' . $in['unit'] : ''),
+            };
+            $out[] = [(string) $in['label'], $text];
+        }
+        return $out;
     }
 
     /** @param array<string,mixed> $req @return array<string,mixed> */
@@ -151,10 +229,12 @@ final class App
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
         $pl = $this->priceList();
         if ($pl !== null && $bom !== null) {
+            $offered = array_column($this->offeredOptions($m->id()), 'code');
+            $result['extras'] = array_values(array_intersect($offered, array_map('strval', (array) ($req['extras'] ?? []))));
             $result['price'] = ['currency' => $pl['currency']] + $pl['pricing']->quote(
                 $bom['bom'] ?? [],
-                array_map('strval', (array) ($req['extras'] ?? [])),
-                max(1, (int) ($req['quantity'] ?? 1)),
+                $result['extras'],
+                max(1, min(100000, (int) ($req['quantity'] ?? 1))),
             );
         }
         return $result;
@@ -173,15 +253,102 @@ final class App
         if (!$checked['ok'] || !isset($checked['price'])) {
             return Response::json(['error' => 'This configuration cannot be quoted.', 'messages' => $checked['messages']], 422);
         }
-        $id = bin2hex(random_bytes(8));
-        $this->db->prepare('INSERT INTO quotes (id, product_id, version, combination_key, values_json, quantity, customer_name, customer_email, language, price_list_id, price_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([
-                $id, $m->id(), $m->version(), $checked['key'] ?? '', json_encode($checked['values'], JSON_THROW_ON_ERROR),
-                max(1, (int) ($req['quantity'] ?? 1)), $name, $email, (string) ($req['language'] ?? 'en'),
-                (string) ($this->config['priceList'] ?? 'default'), json_encode($checked['price'], JSON_THROW_ON_ERROR), 'requested', Db::now(),
-            ]);
-        // Next: quote PDF and emails to the customer and the order handler.
-        return Response::json(['id' => $id, 'status' => 'requested', 'price' => $checked['price']], 201);
+        $quantity = max(1, min(100000, (int) ($req['quantity'] ?? 1)));
+        $created = $this->quotes->create([
+            'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '',
+            'values' => $checked['values'], 'extras' => $checked['extras'], 'quantity' => $quantity,
+            'name' => mb_substr($name, 0, 255), 'email' => $email, 'note' => mb_substr(trim((string) ($req['note'] ?? '')), 0, 4000),
+            'language' => (string) ($req['language'] ?? 'en'), 'priceListId' => (string) ($this->config['priceList'] ?? 'default'),
+            'price' => $checked['price'], 'productName' => (string) $this->publicConfig($m, 'en')['product']['name'],
+            'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values']),
+            'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')),
+        ]);
+        return Response::json($created + ['price' => $checked['price']], 201);
+    }
+
+    /** The JPEG bytes of a data: URL from the 3D view, or null when it is missing or not a JPEG. */
+    private static function jpegFromDataUrl(string $url): ?string
+    {
+        if (!preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $url, $m) || strlen($m[1]) > 4_000_000) {
+            return null;
+        }
+        $bytes = base64_decode($m[1], true);
+        $info = $bytes === false ? false : @getimagesizefromstring($bytes);
+        return $info !== false && $info[2] === IMAGETYPE_JPEG ? $bytes : null;
+    }
+
+    /** @param array<string,string> $query */
+    private function customerQuote(string $method, string $id, string $rest, array $query, string $body): Response
+    {
+        if ($method === 'POST' && $rest === '/accept') {
+            return Response::json($this->quotes->accept($id, (string) ($this->jsonBody($body)['t'] ?? '')));
+        }
+        $token = (string) ($query['t'] ?? '');
+        if ($method === 'GET' && $rest === '/pdf') {
+            $pdf = $this->quotes->pdfForCustomer($id, $token);
+            return $pdf === null ? Response::error('This link is not valid.', 404) : self::pdf($pdf, $id);
+        }
+        if ($method === 'GET' && $rest === '') {
+            $view = $this->quotes->forCustomer($id, $token);
+            return $view === null ? Response::error('This link is not valid.', 404) : Response::json($view);
+        }
+        return Response::error('Not found.', 404);
+    }
+
+    private static function pdf(string $bytes, string $id): Response
+    {
+        return new Response(200, $bytes, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"quote-$id.pdf\"", 'Cache-Control' => 'private, no-store']);
+    }
+
+    /** @param array<string,string> $headers */
+    private function signIn(string $method, string $path, array $headers, string $body): Response
+    {
+        $cookie = $this->sessionCookie($headers);
+        if ($method === 'GET' && $path === '/me') {
+            $email = $this->auth->session($cookie);
+            return Response::json(['signedIn' => $email !== null, 'email' => $email, 'needsSetup' => !$this->auth->hasUsers(),
+                'priceListId' => (string) ($this->config['priceList'] ?? 'default')]);
+        }
+        if ($method !== 'POST') {
+            return Response::error('Not found.', 404);
+        }
+        if ($path === '/logout') {
+            $this->auth->logout($cookie);
+            return new Response(200, '{"ok":true}', ['Content-Type' => 'application/json', 'Set-Cookie' => $this->cookie('', 0)]);
+        }
+        $b = $this->jsonBody($body);
+        if ($path === '/setup') {
+            if ($this->auth->hasUsers()) {
+                return Response::error('An admin already exists. Sign in instead.', 409);
+            }
+            $hash = (string) ($this->config['adminTokenSha256'] ?? '');
+            if ($hash === '' || !hash_equals($hash, hash('sha256', (string) ($b['token'] ?? '')))) {
+                return Response::error('The setup token does not match adminTokenSha256 in config.php.', 401);
+            }
+            $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
+        }
+        $token = $this->auth->login((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
+        if ($token === null) {
+            return Response::error('Wrong email or password, or too many tries: wait 15 minutes.', 401);
+        }
+        return new Response(200, '{"ok":true}', ['Content-Type' => 'application/json', 'Set-Cookie' => $this->cookie($token, AdminAuth::sessionSeconds())]);
+    }
+
+    private function cookie(string $value, int $seconds): string
+    {
+        return AdminAuth::COOKIE . "=$value; Path=/api/admin; Max-Age=$seconds; HttpOnly; SameSite=Strict" . (!empty($this->config['https']) ? '; Secure' : '');
+    }
+
+    /** @param array<string,string> $headers */
+    private function sessionCookie(array $headers): string
+    {
+        foreach (explode(';', $headers['cookie'] ?? '') as $part) {
+            [$k, $v] = array_pad(explode('=', trim($part), 2), 2, '');
+            if ($k === AdminAuth::COOKIE) {
+                return $v;
+            }
+        }
+        return '';
     }
 
     private function admin(string $method, string $path, string $body, ?string $bodyFile): Response
@@ -216,6 +383,41 @@ final class App
             $this->labels->set($m[1], (string) ($b['target'] ?? ''), (string) ($b['language'] ?? ''), (string) ($b['text'] ?? ''));
             return Response::json(['ok' => true]);
         }
+        if ($method === 'GET' && $path === '/products') {
+            return Response::json($this->packages->products());
+        }
+        if ($method === 'GET' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
+            return Response::json($this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []]);
+        }
+        if ($path === '/options' && $method === 'GET') {
+            return Response::json($this->options->all());
+        }
+        if ($path === '/options' && $method === 'PUT') {
+            $this->options->save(array_values($this->jsonBody($body)));
+            return Response::json($this->options->all());
+        }
+        if ($path === '/settings' && $method === 'GET') {
+            return Response::json($this->settings->all() + ['defaultVatPercent' => (float) ($this->config['defaultVatPercent'] ?? 25.5)]);
+        }
+        if ($path === '/settings' && $method === 'PUT') {
+            $this->settings->save($this->jsonBody($body));
+            return Response::json($this->settings->all());
+        }
+        if ($method === 'GET' && $path === '/quotes') {
+            return Response::json($this->quotes->list());
+        }
+        if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)/pdf$#', $path, $m)) {
+            $pdf = $this->quotes->pdf($m[1]);
+            return $pdf === null ? Response::error('Not found.', 404) : self::pdf($pdf, $m[1]);
+        }
+        if ($method === 'POST' && preg_match('#^/quotes/([A-Za-z0-9]+)/send$#', $path, $m)) {
+            try {
+                $this->quotes->send($m[1]);
+            } catch (\RuntimeException $e) {
+                return Response::error('The email could not be sent: ' . $e->getMessage(), 502);
+            }
+            return Response::json(['ok' => true]);
+        }
         if ($method === 'PUT' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
             $this->prices->save($m[1], $this->jsonBody($body), (float) ($this->config['defaultVatPercent'] ?? 25.5));
             return Response::json(['ok' => true]);
@@ -240,13 +442,17 @@ final class App
     }
 
     /** @param array<string,string> $headers */
-    private function isAdmin(array $headers): bool
+    private function isAdmin(string $method, array $headers): bool
     {
-        // Placeholder until the admin login page: a long random token from config.php.
+        // The bearer token is for tools/upload-package.php; people use the sign-in page.
         $hash = (string) ($this->config['adminTokenSha256'] ?? '');
-        if (!preg_match('/^Bearer\s+(\S+)$/', $headers['authorization'] ?? '', $m) || $hash === '') {
+        if (preg_match('/^Bearer\s+(\S+)$/', $headers['authorization'] ?? '', $m)) {
+            return $hash !== '' && hash_equals($hash, hash('sha256', $m[1]));
+        }
+        if ($this->auth->session($this->sessionCookie($headers)) === null) {
             return false;
         }
-        return hash_equals($hash, hash('sha256', $m[1]));
+        // A custom header cannot be sent cross-site without CORS, which this API never allows.
+        return $method === 'GET' || ($headers['x-cpq-admin'] ?? '') === '1';
     }
 }

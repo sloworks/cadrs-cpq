@@ -4,6 +4,8 @@ declare(strict_types=1);
 use Cpq\Http\App;
 use Cpq\Infra\Db;
 use Cpq\Infra\FileStore;
+use Cpq\Infra\Mail;
+use Cpq\Infra\Mailer;
 use Cpq\Infra\PackageService;
 use Cpq\Infra\PackageSource;
 
@@ -15,8 +17,21 @@ check($code === 0, 'sample package generated');
 
 $db = Db::connect(['dsn' => 'sqlite::memory:']);
 Db::install($db, __DIR__ . '/../db/schema.sql');
-$config = ['adminTokenSha256' => hash('sha256', 'secret'), 'priceList' => 'default', 'defaultVatPercent' => 25.5, 'defaultLanguage' => 'en'];
-$app = new App($db, $config, new PackageService($db, new FileStore($store)));
+$config = ['adminTokenSha256' => hash('sha256', 'secret'), 'priceList' => 'default', 'defaultVatPercent' => 25.5, 'defaultLanguage' => 'en', 'baseUrl' => 'https://shop.test'];
+$mailer = new class implements Mailer {
+    /** @var list<Mail> */
+    public array $sent = [];
+    public bool $fail = false;
+    public function send(Mail $mail): void
+    {
+        if ($this->fail) {
+            throw new RuntimeException('mail server down');
+        }
+        $this->sent[] = $mail;
+    }
+};
+$files = new FileStore($store);
+$app = new App($db, $config, new PackageService($db, $files), $files, $mailer);
 $admin = ['authorization' => 'Bearer secret'];
 $json = fn ($r) => json_decode($r->body, true);
 
@@ -49,6 +64,8 @@ check($last['status'] === 'ready' && $last['remaining'] === 0, 'version ready af
 check($app->handle('POST', "/api/admin/packages/table-basic/$version/publish", [], $admin, '')->status === 200, 'publish');
 
 check($json($app->handle('POST', '/api/admin/packages', [], $admin, $manifest))['version'] === $version, 'the same manifest is the same version');
+$pretty = $app->handle('POST', '/api/admin/packages', [], $admin, json_encode(json_decode($manifest), JSON_PRETTY_PRINT));
+check($pretty->status === 200 && $json($pretty)['version'] === $version, 'the same manifest written another way is the same version');
 
 // A changed manifest is a new version sharing all files: nothing to send.
 $v2 = $m;
@@ -86,7 +103,99 @@ $file = $app->handle('GET', "/api/products/table-basic/files/$version/combinatio
 check($file->status === 200 && substr((string) file_get_contents($file->file), 0, 4) === 'glTF', 'GLB served');
 
 $r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'name' => 'Test', 'email' => 'test@example.com']));
-check($r->status === 201 && $json($r)['price']['net'] === 120800, 'quote stored with server price');
+check($r->status === 201 && $json($r)['price']['net'] === 120800 && $json($r)['status'] === 'sent', 'quote stored with server price');
+check(count($mailer->sent) === 1 && $mailer->sent[0]->to === 'test@example.com', 'without an order handler email only the customer is mailed');
 check($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => [], 'name' => 'X', 'email' => 'nope']))->status === 422, 'quote needs a valid email');
+
+// Admin sign-in
+$me = $json($app->handle('GET', '/api/admin/me', [], [], ''));
+check($me['needsSetup'] === true && $me['signedIn'] === false, 'no admin yet');
+check($app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'guess', 'email' => 'a@shop.test', 'password' => 'long enough password']))->status === 401, 'setup needs the config token');
+check($app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'a@shop.test', 'password' => 'short']))->status === 422, 'short password refused');
+$r = $app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'A@shop.test', 'password' => 'long enough password']));
+preg_match('/^cpq_admin=([0-9a-f]+);.*HttpOnly; SameSite=Strict$/', $r->headers['Set-Cookie'] ?? '', $cm);
+check($r->status === 200 && isset($cm[1]), 'first admin created and signed in');
+check($app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'b@shop.test', 'password' => 'long enough password']))->status === 409, 'setup only once');
+$session = ['cookie' => "theme=dark; cpq_admin={$cm[1]}"];
+$write = $session + ['x-cpq-admin' => '1'];
+check($json($app->handle('GET', '/api/admin/me', [], $session, ''))['email'] === 'a@shop.test', 'session cookie signs in');
+$products = $json($app->handle('GET', '/api/admin/products', [], $session, ''));
+check($products[0]['id'] === 'table-basic' && $products[0]['published'] === $version && count($products[0]['versions']) === 2, 'products with versions');
+check($app->handle('PUT', '/api/admin/settings', [], $session, '{}')->status === 401, 'a write needs the X-CPQ-Admin header');
+check($app->handle('POST', '/api/admin/login', [], [], json_encode(['email' => 'a@shop.test', 'password' => 'wrong password!']))->status === 401, 'wrong password');
+for ($i = 0; $i < 5; $i++) {
+    $app->handle('POST', '/api/admin/login', [], [], json_encode(['email' => 'a@shop.test', 'password' => 'wrong password!']));
+}
+check($app->handle('POST', '/api/admin/login', [], [], json_encode(['email' => 'a@shop.test', 'password' => 'long enough password']))->status === 401, 'locked after five wrong passwords');
+$db->exec("UPDATE admin_users SET locked_until = NULL");
+check($app->handle('POST', '/api/admin/login', [], [], json_encode(['email' => 'a@shop.test', 'password' => 'long enough password']))->status === 200, 'right password signs in');
+
+// Commercial options, VAT and discounts
+$list = $json($app->handle('GET', '/api/admin/price-lists/default', [], $session, ''));
+$list['currency'] = 'SEK';
+$list['lines'][] = ['code' => 'DELIVERY', 'label' => 'Delivery', 'amount' => 5000, 'unit' => 'fixed', 'vatPercent' => 24];
+$list['discounts'] = [['label' => 'Large order', 'percent' => 10, 'minNet' => 100000]];
+check($app->handle('PUT', '/api/admin/price-lists/default', [], $write, json_encode($list))->status === 200, 'price list saved from the admin page');
+$dup = $list;
+$dup['lines'][] = $list['lines'][0];
+check($app->handle('PUT', '/api/admin/price-lists/default', [], $write, json_encode($dup))->status === 422, 'a code twice is refused');
+check($json($app->handle('GET', '/api/admin/price-lists/default', [], $session, ''))['currency'] === 'SEK', 'a failed save leaves the list');
+check($app->handle('PUT', '/api/admin/options', [], $write, json_encode([['code' => 'DELIVERY', 'label' => 'Delivery to your door'], ['code' => 'ASSEMBLY', 'label' => 'Assembly', 'productId' => 'other']]))->status === 200, 'options saved');
+$pub = $json($app->handle('GET', '/api/products/table-basic', [], [], ''));
+check($pub['currency'] === 'SEK' && $pub['options'] === [['code' => 'DELIVERY', 'label' => 'Delivery to your door', 'amount' => 5000]], 'offered options: priced, for this product');
+$r = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'extras' => ['DELIVERY', 'BASE', 'ASSEMBLY']])));
+// 2 × 604 + 2 × 50 = 1308; 10 % off = 130.80
+check($r['extras'] === ['DELIVERY'] && $r['price']['net'] === 130800 && $r['price']['discount'] === 13080, 'only offered extras are priced; discount from the threshold');
+
+// Quote with picture, PDF and emails
+check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.']));
+$img = imagecreatetruecolor(64, 48);
+imagefill($img, 0, 0, imagecolorallocate($img, 200, 180, 150));
+ob_start();
+imagejpeg($img);
+$jpeg = (string) ob_get_clean();
+$mailer->sent = [];
+$r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'extras' => ['DELIVERY'],
+    'name' => 'Matti Meikäläinen', 'email' => 'matti@example.com', 'note' => 'Deliver on Friday', 'image' => 'data:image/jpeg;base64,' . base64_encode($jpeg)]));
+$q = $json($r);
+check($r->status === 201 && $q['status'] === 'sent' && $q['validUntil'] === gmdate('Y-m-d', time() + 14 * 86400), 'quote sent at once');
+[$toCustomer, $toHandler] = $mailer->sent + [null, null];
+check($toCustomer?->to === 'matti@example.com' && $toCustomer->replyTo === 'orders@shop.test' && str_starts_with($toCustomer->attachments[0]['data'], '%PDF-1.4'), 'customer gets the PDF');
+check($toHandler?->to === 'orders@shop.test' && str_contains($toHandler->text, 'Deliver on Friday') && $toHandler->replyTo === 'matti@example.com', 'order handler gets the PDF and the note');
+$pdf = $toCustomer->attachments[0]['data'];
+check(str_contains($pdf, '/Subtype /Image /Width 64 /Height 48') && str_contains($pdf, '/URI (https://shop.test/quote.html?id=' . $q['id']), 'PDF has the 3D picture and the accept link');
+preg_match('#https://shop\.test/quote\.html\?id=(\w+)&t=(\w+)#', $toCustomer->text, $lm);
+check(($lm[1] ?? '') === $q['id'], 'accept link in the email');
+$t = $lm[2] ?? '';
+
+check($app->handle('GET', "/api/quotes/{$q['id']}", ['t' => 'wrong'], [], '')->status === 404, 'a wrong secret sees nothing');
+$view = $json($app->handle('GET', "/api/quotes/{$q['id']}", ['t' => $t], [], ''));
+check($view['status'] === 'sent' && $view['gross'] === $q['price']['gross'] && $view['currency'] === 'SEK', 'customer sees the quote');
+check($app->handle('GET', "/api/quotes/{$q['id']}/pdf", ['t' => $t], [], '')->body === $pdf, 'customer downloads the same PDF');
+check($app->handle('POST', "/api/quotes/{$q['id']}/accept", [], [], json_encode(['t' => 'wrong']))->status === 422, 'accept needs the secret');
+$mailer->sent = [];
+$a = $json($app->handle('POST', "/api/quotes/{$q['id']}/accept", [], [], json_encode(['t' => $t])));
+check($a['status'] === 'accepted' && count($mailer->sent) === 1 && str_starts_with($mailer->sent[0]->subject, 'Accepted quote'), 'accepted, order handler told');
+check($json($app->handle('POST', "/api/quotes/{$q['id']}/accept", [], [], json_encode(['t' => $t])))['status'] === 'accepted' && count($mailer->sent) === 1, 'accepting twice changes nothing');
+
+// Order handler checks first; mail failures
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['autoSendQuotes' => false]));
+$mailer->sent = [];
+$q2 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => [], 'name' => 'B', 'email' => 'b@example.com'])));
+check($q2['status'] === 'requested' && count($mailer->sent) === 1 && $mailer->sent[0]->to === 'orders@shop.test', 'held for the order handler');
+$mailer->fail = true;
+check($app->handle('POST', "/api/admin/quotes/{$q2['id']}/send", [], $write, '')->status === 502, 'a failed email is reported');
+$mailer->fail = false;
+check($app->handle('POST', "/api/admin/quotes/{$q2['id']}/send", [], $write, '')->status === 200 && end($mailer->sent)->to === 'b@example.com', 'order handler sends it');
+$quotes = $json($app->handle('GET', '/api/admin/quotes', [], $session, ''));
+$statuses = array_column($quotes, 'status', 'id');
+check(count($quotes) === 3 && $statuses[$q['id']] === 'accepted' && $statuses[$q2['id']] === 'sent', 'admin lists quotes');
+check(str_starts_with($app->handle('GET', "/api/admin/quotes/{$q2['id']}/pdf", [], $session, '')->body, '%PDF'), 'admin downloads the PDF');
+$db->prepare('UPDATE quotes SET valid_until = ? WHERE id = ?')->execute(['2020-01-01', $q2['id']]);
+preg_match('#t=(\w+)#', end($mailer->sent)->text, $lm2);
+check($app->handle('POST', "/api/quotes/{$q2['id']}/accept", [], [], json_encode(['t' => $lm2[1]]))->status === 422, 'an expired quote cannot be accepted');
+
+check($app->handle('POST', '/api/admin/logout', [], $session, '')->status === 200 && $app->handle('GET', '/api/admin/products', [], $session, '')->status === 401, 'sign out ends the session');
 
 exec('rm -rf ' . escapeshellarg($pkg) . ' ' . escapeshellarg($store));

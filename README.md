@@ -5,17 +5,19 @@ TypeScript/three.js customer page, made to run on an ordinary Linux web hotel.
 
 CADrs publishes each product as a `.cadrs-product` package (**Publish product package…**; see
 [docs/package-format.md](docs/package-format.md)): its `product.json` with options, limits and
-rules, plus a pre-built GLB model and BOM for every allowed combination. The CPQ shows the models, checks the rules, prices the BOM, and stores quote requests.
+rules, plus a pre-built GLB model and BOM for every allowed combination. The CPQ shows the models, checks the rules, prices the BOM
+and the extras the customer picks, and emails a PDF quote with a picture of the 3D view. The
+customer accepts it online from the link in the email, or replies to the order handler.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing. No IO. |
-| `src/Infra` | Database, file store by sha256, package upload, price lists, label edits |
+| `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing, money, quote PDF. No IO. |
+| `src/Infra` | Database, file store by sha256, package upload, price lists, extras, settings, admin sign-in, quotes and email |
 | `src/Http/App.php` | JSON API (routes are listed at the top of the file) |
-| `public/` | Web root: `index.html`, `api.php`, `.htaccess`, built `assets/` |
-| `web/` | Customer page source (TypeScript, three.js), built with esbuild |
+| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, built `assets/` |
+| `web/` | Page sources (TypeScript, three.js), built with esbuild |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
@@ -24,20 +26,30 @@ rules, plus a pre-built GLB model and BOM for every allowed combination. The CPQ
 
 ```sh
 cd web && npm install && npm run build && cd ..
-cp config/config.example.php config/config.php      # set db dsn, storageDir, adminTokenSha256
+cp config/config.example.php config/config.php      # set db dsn, storageDir, adminTokenSha256, baseUrl, mail
 php -r 'require "src/bootstrap.php"; $c = require "config/config.php"; Cpq\Infra\Db::install(Cpq\Infra\Db::connect($c["db"]), "db/schema.sql");'
 php -S localhost:8000 -t public tools/dev-router.php
 
 python3 tools/make-sample-package.py samples/table-basic            # 945 combinations, about 7 MB
-php tools/upload-package.php samples/table-basic http://localhost:8000 <admin token> --publish
-curl -X PUT -H 'Authorization: Bearer <admin token>' localhost:8000/api/admin/price-lists/default \
-  -d '{"name":"Default","currency":"EUR","lines":[{"code":"BASE","amount":10000,"unit":"fixed"},{"code":"TOP-OAK","amount":20000,"unit":"m2"},{"code":"TOP-BIRCH","amount":15000,"unit":"m2"},{"code":"TOP-GLASS","amount":30000,"unit":"m2"},{"code":"LEG","amount":2500},{"code":"FRAME","amount":8000}]}'
 ```
 
-Open http://localhost:8000. Amounts are in cents.
+Open http://localhost:8000/admin.html, create the first admin with the token whose sha256 is in
+`config.php`, then:
+
+1. **Products**: pick the `samples/table-basic` folder (or a `.cadrs-product` file). Large packages
+   can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
+2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
+   number; each, per m² or once per product), VAT per line, discounts from a minimum order.
+3. **Extras**: delivery, assembly and the like, each priced by the price line with its code.
+4. **Settings**: seller details for the PDF, the order handler's email, validity, and whether
+   quotes go to the customer at once or wait for the order handler.
+
+The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
+are written as `.eml` files instead of sent.
 
 On a web hotel: upload everything, point the domain's web root at `public/`, keep `config/`, `src/`
-and the storage folder outside it, and run `db/schema.sql` in phpMyAdmin.
+and the storage folder outside it, and run `db/schema.sql` in phpMyAdmin. Set `mail.from` to an
+address on the hotel's own domain, or its mail server may drop the quotes.
 
 ## Tests
 
@@ -48,5 +60,6 @@ cd web && npx tsc --noEmit
 
 ## Not built yet
 
-Admin pages (today the admin side is the JSON API with a token), quote PDF and emails, option
-groups and commercial options, cost roll-up, and the WordPress wrapper.
+Editing a quote before sending it (a price for an unpriced item, a manual discount), several price
+lists or customer-specific prices, label editing on the admin page (the API has it), quote PDFs in
+other languages, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.

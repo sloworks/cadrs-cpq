@@ -18,15 +18,17 @@ combinations/<key>/bom.json        option B: its BOM
 ```
 
 A package is immutable. The CPQ names its version by the content: the first 16 hex digits of the
-sha256 of the manifest it receives, so the same package uploaded twice is the same version and any
-change is a new one. Quotes store the product id, the version and the combination key, so a sent
+sha256 of the manifest it receives, re-encoded in one canonical form (PHP's `json_encode` with
+unescaped slashes and unicode, `.0` kept), so the same package uploaded twice, by either upload
+route, is the same version and any change is a new one. Quotes store the product id, the version and the combination key, so a sent
 quote can always be rebuilt.
 
 ### Upload
 
 The package is not sent as one archive, because web hotels often limit uploads to 8-64 MB and the
-table's models come to about 0.1-0.3 GB. `tools/upload-package.php` takes the `.cadrs-product`
-file (or a folder with the same contents) on the admin's computer and:
+table's models come to about 0.1-0.3 GB. The admin page's **Products** tab (in the browser) and
+`tools/upload-package.php` (on the command line) both take the `.cadrs-product` file (or a folder
+with the same contents) on the admin's computer and:
 
 1. Adds `files` to `product.json`: every other entry's `path`, `size` in bytes and `sha256` in hex.
    CADrs does not write `files`.
@@ -35,7 +37,7 @@ file (or a folder with the same contents) on the admin's computer and:
 3. Sends each needed file in its own request. The CPQ checks its size and `sha256`.
 4. When every listed file is stored the version is `ready`, and the admin can publish it.
 
-If an upload stops, running it again sends only the files still missing. Files are stored by hash,
+If an upload stops, picking the package again sends only the files still missing. Files are stored by hash,
 so versions share the files they have in common.
 
 ## product.json

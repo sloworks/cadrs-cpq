@@ -11,7 +11,16 @@ return [
     'defaultLanguage' => 'en',
     'defaultVatPercent' => 25.5,
     'priceList' => 'default',
-    // Until the admin login page exists: sha256 of a long random token.
+    // sha256 of a long random token: creates the first admin on admin.html, and lets
+    // tools/upload-package.php upload packages.
     // php -r 'echo hash("sha256", "your-token"), PHP_EOL;'
     'adminTokenSha256' => '',
+    // The site's address, for links in emails and quote PDFs.
+    'baseUrl' => 'https://example.com',
+    'mail' => [
+        // "mail": PHP's mail(), as web hotels provide; "file": write .eml files to dir instead, for local runs.
+        'transport' => 'mail',
+        'from' => 'Quotes <quotes@example.com>',
+        'dir' => __DIR__ . '/../storage/mail',
+    ],
 ];

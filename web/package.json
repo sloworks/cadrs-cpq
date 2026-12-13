@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --minify --format=esm --target=es2020 --outfile=../public/assets/app.js",
-    "watch": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=../public/assets/app.js --watch",
+    "build": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --minify --format=esm --target=es2020 --outdir=../public/assets",
+    "watch": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --format=esm --target=es2020 --outdir=../public/assets --watch",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -5,8 +5,10 @@ require __DIR__ . '/../src/bootstrap.php';
 
 use Cpq\Http\App;
 use Cpq\Infra\Db;
+use Cpq\Infra\FileMailer;
 use Cpq\Infra\FileStore;
 use Cpq\Infra\PackageService;
+use Cpq\Infra\PhpMailer;
 
 $configFile = __DIR__ . '/../config/config.php';
 if (!is_file($configFile)) {
@@ -16,7 +18,13 @@ if (!is_file($configFile)) {
 }
 $config = require $configFile;
 $db = Db::connect($config['db']);
-$app = new App($db, $config, new PackageService($db, new FileStore($config['storageDir'])));
+$config['https'] = ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off';
+$files = new FileStore($config['storageDir']);
+$mail = $config['mail'] ?? [];
+$mailer = ($mail['transport'] ?? 'mail') === 'file'
+    ? new FileMailer((string) ($mail['dir'] ?? $config['storageDir'] . '/mail'), (string) ($mail['from'] ?? 'cpq@localhost'))
+    : new PhpMailer((string) ($mail['from'] ?? ''));
+$app = new App($db, $config, new PackageService($db, $files), $files, $mailer);
 
 $path = $_SERVER['PATH_INFO'] ?? (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 if (!str_starts_with($path, '/api/')) {

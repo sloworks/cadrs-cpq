@@ -22,6 +22,8 @@ export interface ProductConfig {
   /** Pre-built combinations that have a model: every input's value. */
   combinations: { key: string; values: Values }[];
   currency: string | null;
+  /** Commercial options (delivery, assembly); amount in minor units per product. */
+  options: { code: string; label: string; amount: number }[];
 }
 export interface BomRow { partNumber: string; description?: string; quantity?: number; material?: string; areaM2?: number }
 export interface Price {
@@ -31,11 +33,11 @@ export interface Price {
 export interface CheckResult {
   ok: boolean; key: string; messages: string[]; values: Record<string, unknown>;
   bom?: { partNumber: string; description: string; bom: BomRow[] } | null;
-  modelUrl?: string | null; price?: Price;
+  modelUrl?: string | null; price?: Price; extras?: string[];
 }
 export type Values = Record<string, number | string | boolean>;
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
+export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const data = await res.json();
   if (!res.ok) throw Object.assign(new Error(data.error ?? `HTTP ${res.status}`), { data });
@@ -44,12 +46,12 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   product: (id: string, lang: string) => call<ProductConfig>(`/api/products/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`),
-  check: (id: string, values: Values, quantity: number) =>
+  check: (id: string, values: Values, quantity: number, extras: string[]) =>
     call<CheckResult>(`/api/products/${encodeURIComponent(id)}/check`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, quantity }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, quantity, extras }),
     }),
-  quote: (id: string, body: { values: Values; quantity: number; name: string; email: string; language: string }) =>
-    call<{ id: string; status: string; price: Price }>(`/api/products/${encodeURIComponent(id)}/quotes`, {
+  quote: (id: string, body: { values: Values; quantity: number; extras: string[]; name: string; email: string; note: string; language: string; image: string | null }) =>
+    call<{ id: string; status: 'requested' | 'sent'; validUntil: string; price: Price }>(`/api/products/${encodeURIComponent(id)}/quotes`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
 };
