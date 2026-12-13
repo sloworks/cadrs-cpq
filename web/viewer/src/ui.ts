@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ViewerCore, type StandardView, type TreeNode } from './core';
 import { bomCsv, decodeView, encodeView, formatNumber, labelText, type Bom, type BomLine, type DrawingEntry, type PartInfo, type ViewState } from './format';
+import type { Notes } from './markup';
 import { Measure, type MeasureMode } from './measure';
 import { browserPlatform, type Platform } from './platform';
 import type { Product } from './product';
@@ -17,6 +18,8 @@ export interface Panels {
   measure: boolean;
   visibility: boolean;
   drawings: boolean;
+  /** Markup and comments, saved in a notes file beside the model. */
+  notes: boolean;
   /** The explode slider panel; the toolbar's Explode button comes with `explode`. */
   explodeSlider: boolean;
   snapshot: boolean;
@@ -24,14 +27,14 @@ export interface Panels {
 
 export const ALL_PANELS: Panels = {
   tree: true, bom: true, properties: true, configurations: true, views: true,
-  section: true, explode: true, measure: true, visibility: true, drawings: true,
+  section: true, explode: true, measure: true, visibility: true, drawings: true, notes: true,
   explodeSlider: true, snapshot: true,
 };
 
 /** The product page: the model with navigation and explode, no side panels. */
 export const CPQ_PANELS: Panels = {
   tree: false, bom: false, properties: false, configurations: false, views: false,
-  section: false, explode: true, measure: false, visibility: false, drawings: false,
+  section: false, explode: true, measure: false, visibility: false, drawings: false, notes: false,
   explodeSlider: false, snapshot: false,
 };
 
@@ -40,6 +43,14 @@ export interface DrawingViewer {
   readonly el: HTMLElement;
   open(bytes: Uint8Array, kind: string): Promise<void>;
   close(): void;
+  /** The rest is for markup on sheets; a viewer without it takes no sheet notes. */
+  readonly sheet?: HTMLElement;
+  readonly page?: number;
+  /** Sheet size at zoom 1, CSS pixels. */
+  readonly size?: { w: number; h: number };
+  panLocked?: boolean;
+  goto?(page: number): Promise<void>;
+  onSheet?(fn: () => void): void;
 }
 
 export interface AppOptions {
@@ -48,6 +59,11 @@ export interface AppOptions {
   lang?: string;
   ground?: boolean;
   drawings?: { kind(path: string): string | null; create(onClose: () => void): DrawingViewer };
+  /**
+   * Markup and comments (`createNotes` in `markup.ts`), injected like `drawings` so hosts without
+   * notes leave that code out of their bundle.
+   */
+  notes?: (app: ViewerApp, panel: HTMLElement, platform: Platform) => Notes;
   /** Called when the shown view changes, for hosts that keep it in the URL. */
   onViewLink?: (fragment: string) => void;
 }
@@ -63,6 +79,9 @@ export class ViewerApp {
   product: Product | null = null;
   configuration = '';
   bom: Bom | null = null;
+  notes: Notes | null = null;
+  /** The drawing shown in place of the 3D view, with its path in the package. */
+  drawing: { view: DrawingViewer; path: string } | null = null;
   private panels: Panels;
   private platform: Platform;
   private stage: HTMLElement;
@@ -81,6 +100,7 @@ export class ViewerApp {
   constructor(host: HTMLElement, private opts: AppOptions = {}) {
     this.panels = { ...ALL_PANELS, ...opts.panels };
     if (!opts.drawings) this.panels.drawings = false;
+    if (!opts.notes) this.panels.notes = false;
     this.platform = opts.platform ?? browserPlatform;
     this.el = h('div', 'cv-app');
     this.toolbar = h('div', 'cv-toolbar');
@@ -123,6 +143,7 @@ export class ViewerApp {
     this.renderViews();
     this.renderDrawings();
     if (view) this.core.setView(view, false);
+    this.notes?.productOpened();
   }
 
   /** Swaps the model; camera, section, selection and hidden parts stay where part ids match. */
@@ -237,6 +258,7 @@ export class ViewerApp {
     if (p.views) this.section(this.side, 'views', 'Views');
     if (p.drawings) this.section(this.side, 'drawings', 'Drawings');
     if (p.properties) this.section(this.right, 'properties', 'Properties');
+    if (p.notes) this.notes = this.opts.notes!(this, this.section(this.right, 'notes', 'Notes', false), this.platform);
     if (p.section) this.buildSectionPanel(this.section(this.right, 'section', 'Section', false));
     if (p.explode && p.explodeSlider) this.buildExplodePanel(this.section(this.right, 'explode', 'Exploded view', false));
     if (p.measure) this.buildMeasurePanel(this.section(this.right, 'measure', 'Measure', false));
@@ -506,11 +528,11 @@ export class ViewerApp {
     return { name, ...this.core.getView(), configuration: this.configuration };
   }
 
-  async applyView(v: ViewState): Promise<void> {
+  async applyView(v: ViewState, animate = true): Promise<void> {
     if (v.configuration && v.configuration !== this.configuration && this.product?.configuration(v.configuration)) {
       await this.showConfiguration(v.configuration);
     }
-    this.core.setView(v);
+    this.core.setView(v, animate);
   }
 
   private renderViews(): void {
@@ -573,9 +595,17 @@ export class ViewerApp {
   }
 
   private async openDrawingEntry(d: DrawingEntry): Promise<void> {
-    const bytes = await this.product!.source.read(d.file);
-    if (!bytes) throw new Error(`The package has no ${d.file}.`);
-    await this.openDrawing(bytes, d.file);
+    await this.openDrawingFile(d.file);
+  }
+
+  /** Opens a drawing of the package at sheet `page`; already shown, it only turns the page. */
+  async openDrawingFile(path: string, page = 1): Promise<void> {
+    if (this.drawing?.path !== path) {
+      const bytes = await this.product?.source.read(path);
+      if (!bytes) throw new Error(`The package has no ${path}.`);
+      await this.openDrawing(bytes, path);
+    }
+    if (this.drawing?.view.page !== page) await this.drawing?.view.goto?.(page);
   }
 
   /** Shows a drawing in place of the 3D view; `path` gives its type by extension. */
@@ -588,7 +618,9 @@ export class ViewerApp {
     }
     this.drawingView.el.hidden = false;
     this.el.classList.add('cv-showing-drawing');
+    this.drawing = { view: this.drawingView, path };
     await this.drawingView.open(bytes, kind);
+    this.core.emit('drawing');
   }
 
   closeDrawing(): void {
@@ -596,14 +628,19 @@ export class ViewerApp {
     this.drawingView.close();
     this.drawingView.el.hidden = true;
     this.el.classList.remove('cv-showing-drawing');
+    if (this.drawing) {
+      this.drawing = null;
+      this.core.emit('drawing');
+    }
   }
 
   // ---- keys ----
 
   private onKey(e: KeyboardEvent): void {
     const c = this.core;
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'Escape') {
+      if (this.notes?.cancelTool()) return;
       if (c.tool) c.setTool(null);
       else c.select([]);
       this.renderMeasure();

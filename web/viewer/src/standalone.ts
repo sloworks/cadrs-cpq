@@ -1,11 +1,14 @@
 import { DrawingView, drawingKind } from './drawings';
+import { createNotes } from './markup';
+import { isNotesFile } from './notes';
 import { Product } from './product';
 import { FileMapSource, sourceFromUrl, ZipSource, type PackageSource } from './source';
 import { button, h, viewFromHash, ViewerApp } from './ui';
 
 /**
  * The standalone page: opens a `.cadrs-product` file or folder by drag-and-drop, file picker or
- * `?src=<url>`, and drawings (PDF, SVG, PNG, JPEG) on their own. Nothing is uploaded.
+ * `?src=<url>`, drawings (PDF, SVG, PNG, JPEG) on their own, and notes files beside a model.
+ * Nothing is uploaded.
  */
 const root = document.getElementById('viewer')!;
 const params = new URLSearchParams(location.search);
@@ -20,16 +23,18 @@ const app = new ViewerApp(root, {
       if (!app.core.hasModel) drop.hidden = false;
     }),
   },
+  notes: createNotes,
   onViewLink: (frag) => history.replaceState(null, '', `#${frag}`),
 });
 
 (window as unknown as { cadrsViewer: ViewerApp }).cadrsViewer = app;
 
-const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.pdf,.svg,.png,.jpg,.jpeg', hidden: '' }) as HTMLInputElement;
+const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.pdf,.svg,.png,.jpg,.jpeg,.json', multiple: '', hidden: '' }) as HTMLInputElement;
 const message = h('p', 'cv-drop-msg');
 const drop = h('div', 'cv-drop',
   h('h1', {}, 'CADrs viewer'),
   h('p', {}, 'Drop a .cadrs-product file or its folder here, or a drawing (PDF, SVG, PNG).'),
+  h('p', 'cv-muted', 'Got notes for it? Drop the .notes.json file with it.'),
   button('Choose a file', 'Open a file from this computer', () => picker.click()),
   h('p', 'cv-muted', 'The file is opened in your browser and is not uploaded anywhere.'),
   message,
@@ -63,10 +68,26 @@ async function openFile(file: File): Promise<void> {
   await openSource(new ZipSource(file.name, bytes));
 }
 
+/** A model or drawing and any notes files, in one pick or drop: the model opens first. */
+async function openFiles(files: File[]): Promise<void> {
+  const notes = files.filter((f) => isNotesFile(f.name));
+  const other = files.find((f) => !isNotesFile(f.name));
+  if (other) await openFile(other);
+  for (const f of notes) {
+    try {
+      await app.notes!.openFile(f.name, await f.text());
+    } catch (e) {
+      if (!app.product) throw e;
+      app.notes!.showError(e);
+    }
+  }
+  if (notes.length && !app.product) message.textContent = 'Notes read. Now open the model they belong to.';
+}
+
 picker.addEventListener('change', () => {
-  const f = picker.files?.[0];
-  if (f) openFile(f).catch(showError);
+  const files = [...(picker.files ?? [])];
   picker.value = '';
+  if (files.length) openFiles(files).catch(showError);
 });
 
 /** Every file under a dropped folder, by its path inside it. */
@@ -101,8 +122,8 @@ document.addEventListener('drop', async (e) => {
       await openSource(new FileMapSource(entry.name, files));
       return;
     }
-    const file = e.dataTransfer?.files?.[0];
-    if (file) await openFile(file);
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length) await openFiles(files);
   } catch (err) {
     showError(err);
   }

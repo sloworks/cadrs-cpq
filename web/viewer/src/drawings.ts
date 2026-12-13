@@ -20,12 +20,16 @@ type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
 
 export class DrawingView {
   readonly el: HTMLElement;
-  private sheet: HTMLElement;
+  /** The sheet at zoom 1; markup layers go inside it and move with it. */
+  readonly sheet: HTMLElement;
+  /** Turns drag-to-pan off while a markup tool draws on the sheet. */
+  panLocked = false;
+  private listeners: (() => void)[] = [];
   private bar: HTMLElement;
   private pageLabel: HTMLElement;
   private pdf: PdfDoc | null = null;
   private image: HTMLImageElement | null = null;
-  private page = 1;
+  page = 1;
   /** Sheet size at zoom 1, CSS pixels. */
   private base = { w: 1, h: 1 };
   private zoom = 1;
@@ -67,6 +71,7 @@ export class DrawingView {
     }, { passive: false });
     let drag: { x: number; y: number } | null = null;
     viewport.addEventListener('pointerdown', (e) => {
+      if (this.panLocked) return;
       drag = { x: e.clientX - this.pan.x, y: e.clientY - this.pan.y };
       viewport.setPointerCapture(e.pointerId);
     });
@@ -102,14 +107,24 @@ export class DrawingView {
     this.image = null;
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = '';
-    this.sheet.replaceChildren();
+    this.sheet.querySelector(':scope > .cv-sheet-img')?.remove();
+  }
+
+  /** Sheet size at zoom 1, CSS pixels. */
+  get size(): { w: number; h: number } {
+    return { ...this.base };
+  }
+
+  /** Calls `fn` when the sheet shown changes. */
+  onSheet(fn: () => void): void {
+    this.listeners.push(fn);
   }
 
   get pages(): number {
     return this.pdf?.numPages ?? (this.image ? 1 : 0);
   }
 
-  private async goto(n: number): Promise<void> {
+  async goto(n: number): Promise<void> {
     if (n < 1 || n > this.pages) return;
     this.page = n;
     this.pageLabel.textContent = `Sheet ${n} of ${this.pages}`;
@@ -120,9 +135,11 @@ export class DrawingView {
     } else if (this.image) {
       this.base = { w: this.image.naturalWidth || 1000, h: this.image.naturalHeight || 700 };
       this.image.className = 'cv-sheet-img';
-      this.sheet.replaceChildren(this.image);
+      this.sheet.querySelector(':scope > .cv-sheet-img')?.remove();
+      this.sheet.prepend(this.image);
     }
     this.fit();
+    for (const fn of this.listeners) fn();
   }
 
   fit(): void {
@@ -149,6 +166,7 @@ export class DrawingView {
       width: `${this.base.w}px`, height: `${this.base.h}px`,
       transform: `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.zoom})`,
     });
+    this.sheet.style.setProperty('--cv-zoom', String(this.zoom));
     if (this.pdf) {
       clearTimeout(this.renderTimer);
       this.renderTimer = window.setTimeout(() => this.renderPdf(), 120);
@@ -173,7 +191,8 @@ export class DrawingView {
     } catch {
       return; // cancelled by a newer zoom
     }
-    this.sheet.replaceChildren(canvas);
+    this.sheet.querySelector(':scope > .cv-sheet-img')?.remove();
+    this.sheet.prepend(canvas);
     this.el.dataset.rendered = String(this.page);
   }
 }

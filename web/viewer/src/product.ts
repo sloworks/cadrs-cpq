@@ -2,6 +2,7 @@ import {
   bomPath, checkManifest, combinationLabel, labelText, modelPath, normaliseBom,
   type Bom, type BomFile, type DrawingEntry, type Manifest, type ManifestCombination,
 } from './format';
+import { contentHash } from './notes';
 import { readJson, type PackageSource } from './source';
 
 export interface Configuration {
@@ -16,15 +17,25 @@ export class Product {
   readonly configurations: Configuration[];
   private boms = new Map<string, Promise<Bom>>();
 
-  private constructor(readonly source: PackageSource, readonly manifest: Manifest, readonly lang: string) {
+  /**
+   * @param version content hash of `product.json`, which changes whenever the package is
+   *   republished; notes record it.
+   */
+  private constructor(readonly source: PackageSource, readonly manifest: Manifest, readonly lang: string, readonly version: string) {
     this.name = labelText(manifest.label, manifest.name, lang);
     this.configurations = (manifest.combinations ?? []).map((c) => ({ key: c.key, label: combinationLabel(manifest, c, lang), combination: c }));
   }
 
   static async open(source: PackageSource, lang = 'en'): Promise<Product> {
-    const raw = await readJson<unknown>(source, 'product.json');
-    if (!raw) throw new Error(`${source.name} has no product.json, so it is not a CADrs product package.`);
-    return new Product(source, checkManifest(raw), lang);
+    const bytes = await source.read('product.json');
+    if (!bytes) throw new Error(`${source.name} has no product.json, so it is not a CADrs product package.`);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw new Error(`${source.name}: product.json is not valid JSON.`);
+    }
+    return new Product(source, checkManifest(raw), lang, contentHash(bytes));
   }
 
   /** Key for settings saved per product: the studio id survives republishing. */

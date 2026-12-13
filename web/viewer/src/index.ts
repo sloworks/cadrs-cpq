@@ -5,4 +5,6 @@ export { ViewerApp, ALL_PANELS, CPQ_PANELS, viewFromHash, type Panels, type AppO
 export { Product, type Configuration } from './product';
 export { ZipSource, UrlSource, FileMapSource, sourceFromUrl, type PackageSource } from './source';
 export { browserPlatform, type Platform } from './platform';
+export { Notes, createNotes } from './markup';
+export * from './notes';
 export * from './format';

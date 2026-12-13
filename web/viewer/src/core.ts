@@ -80,7 +80,8 @@ export interface CoreOptions {
  * The 3D side of the viewer: scene, camera, parts, selection, visibility, explode and view state.
  * It knows nothing about panels or packages; events tell the UI what changed.
  *
- * Events: `model`, `selection`, `visibility`, `explode`, `section`, `hover`.
+ * Events: `model`, `selection`, `visibility`, `explode`, `section`, `hover`, `camera`, `render`, and
+ * `drawing` (sent by the app when a drawing opens or closes).
  */
 export class ViewerCore extends EventTarget {
   readonly renderer: THREE.WebGLRenderer;
