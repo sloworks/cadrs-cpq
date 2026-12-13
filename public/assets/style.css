@@ -27,3 +27,4 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .quote { display: grid; gap: 8px; margin-top: 16px; }
 .quote h2 { font-size: 1.1rem; margin: 0; }
 .quote button { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
+.viewer .cv-toolbar { padding: 4px 6px; }

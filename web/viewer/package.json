@@ -1,0 +1,16 @@
+{
+  "name": "@cadrs/viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CADrs viewer core: opens .cadrs-product packages and drawings in the browser. Moves to upstream CADrs (#682); built from ../ for now.",
+  "type": "module",
+  "main": "src/index.ts",
+  "peerDependencies": {
+    "three": "^0.187.0"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
+    "three-mesh-bvh": "^0.10.1"
+  }
+}

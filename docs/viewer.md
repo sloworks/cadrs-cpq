@@ -1,0 +1,80 @@
+# CADrs viewer
+
+One viewer for the standalone page (`public/viewer.html`) and the product page. A settings object
+(`Panels` in `web/viewer/src/ui.ts`) chooses which panels and tools are on: the standalone page
+turns them all on, the product page uses `CPQ_PANELS` (model, navigation, explode). Spec: the Claude
+Doc "CADrs viewer: spec".
+
+The code in `web/viewer/` imports nothing from the CPQ (a test checks it), so it can move to
+upstream CADrs (#682) and the CPQ then imports it at a pinned version. `web/src/viewer.ts` is the
+CPQ's wrapper.
+
+## Layout
+
+| File | What |
+|---|---|
+| `format.ts` | `product.json` types, the viewer additions below, BOM normalising, CSV, view links |
+| `source.ts` | Where files come from: ZIP in memory, a web folder, dropped files. A desktop shell supplies its own `PackageSource` |
+| `product.ts` | An opened package: configurations, model and BOM per configuration, drawings |
+| `core.ts` | three.js scene, cameras, parts, selection, hide/show/isolate, explode, view state |
+| `section.ts` | Up to three cutting planes with caps in each part's colour (stencil) |
+| `measure.ts` | Distance, edge length/radius/diameter, angle, minimum distance between parts |
+| `geometry.ts` | Pure maths: explode offsets, edge chains, circle fit |
+| `drawings.ts` | PDF (pdf.js, loaded only when a drawing opens), SVG, PNG, JPEG sheets. Standalone only |
+| `platform.ts` | Saved settings, file download, clipboard: a desktop shell supplies its own |
+| `ui.ts` | `ViewerApp`: the panels around the core |
+| `standalone.ts` | The standalone page: drag-and-drop, file picker, `?src=` |
+
+## Embedding
+
+```ts
+const app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true });
+await app.showModel(glbBytes, bom);           // or app.open(product) for a whole package
+app.onSelection((partIds) => …);
+const png = app.snapshot();                   // data URL, for the quote PDF
+```
+
+`showConfiguration(key)` swaps the model of an opened package; camera, section, selection and
+hidden parts carry over where part ids match.
+
+## What it opens
+
+The `.cadrs-product` ZIP, the same files as a folder (dropped, or on a server with
+`viewer.html?src=<url of product.json or of the .cadrs-product>`), and on their own a PDF, SVG, PNG
+or JPEG drawing. `#view=<base64url JSON>` in the address opens a saved view. Nothing is uploaded.
+
+It reads CADrs's `product.json` version 1 (sloworks/cadrs PR 29) and both BOM shapes: CADrs's
+inline `bom` rows and the CPQ's `combinations/<key>/bom.json`. A combination's model is its
+`model` entry, else `combinations/<key>/model.glb`.
+
+### Viewer additions
+
+All optional; a file without them still opens. Lengths are metres in model coordinates, as in the
+GLB. CADrs writes none of them yet: they are on CADrs's `docs/work/cpq.md`.
+`tools/make-sample-package.py` writes them all.
+
+| Where | Field | Used for |
+|---|---|---|
+| GLB node | `extras.partId` | Stable part id across configurations (else the node name) |
+| combination | `label` | Name in the configuration list (else built from the input values) |
+| BOM row | `parts: [partId]` | Row ↔ parts selection (else matched by name) |
+| combination or `bom.json` | `parts: {partId: {name, partNumber, material, mass, volume, properties, circles}}` | Properties panel; `circles` (`center`, `normal`, `radius`) make hole measures exact |
+| combination, `bom.json` or manifest | `explode: [{parts, direction, distance, order}]` | Designed explode steps (else automatic from the centre) |
+| manifest | `namedViews: [{name, camera: {position, target, up, projection, height}, hidden, isolated, section: [{normal, offset, flip}], explode, configuration}]` | Views from the file |
+| manifest | `drawings: [{name, file, label}]` | Drawings list; a ZIP's `drawings/*.pdf` show up without it |
+
+## Tests
+
+```sh
+cd web && npm test                 # format, ZIP, explode, edge chains (node)
+python3 tools/make-sample-package.py public/samples/table.cadrs-product --small
+python3 tools/make-sample-package.py public/samples/table --small
+php -S 127.0.0.1:8123 -t public &
+node web/viewer/test/e2e.mjs http://127.0.0.1:8123   # standalone page in Chromium
+```
+
+## Not built yet
+
+Markup and comments (decided: a separate notes file the user downloads and opens beside the model),
+user views shared through a server, an indented BOM (needs assembly levels in the BOM), dragging a
+section plane in the 3D view (the panel slider moves it), and SVG export from CADrs.

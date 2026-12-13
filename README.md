@@ -16,6 +16,7 @@ rules, plus a pre-built GLB model and BOM for every allowed combination. The CPQ
 | `src/Http/App.php` | JSON API (routes are listed at the top of the file) |
 | `public/` | Web root: `index.html`, `api.php`, `.htaccess`, built `assets/` |
 | `web/` | Customer page source (TypeScript, three.js), built with esbuild |
+| `web/viewer/` | The CADrs viewer, shared by the product page and the standalone `public/viewer.html` ([docs/viewer.md](docs/viewer.md)) |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
@@ -43,7 +44,7 @@ and the storage folder outside it, and run `db/schema.sql` in phpMyAdmin.
 
 ```sh
 php tests/run.php                       # core logic and the API end to end on SQLite
-cd web && npx tsc --noEmit
+cd web && npx tsc --noEmit && npm test
 ```
 
 ## Not built yet

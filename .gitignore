@@ -3,3 +3,8 @@ storage/
 samples/
 web/node_modules/
 public/assets/app.js
+public/assets/viewer*.js
+public/assets/viewer.css
+public/assets/pdf.worker.min.mjs
+web/.test-out/
+public/samples/
