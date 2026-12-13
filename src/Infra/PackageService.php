@@ -1,0 +1,136 @@
+<?php
+declare(strict_types=1);
+
+namespace Cpq\Infra;
+
+use Cpq\Core\Labels;
+use Cpq\Core\Manifest;
+
+/**
+ * Package upload in three steps (docs/package-format.md, "Upload"):
+ * 1. startUpload(manifest) creates the version and answers with the files still needed;
+ * 2. putFile() for each needed file, checked against its size and sha256;
+ * 3. when every file is stored the version becomes ready, and publish() can make it live.
+ */
+final class PackageService
+{
+    public function __construct(private readonly \PDO $db, private readonly FileStore $files)
+    {
+    }
+
+    /** @return array{product:string,version:string,status:string,needed:list<string>} */
+    public function startUpload(string $manifestJson): array
+    {
+        $m = Manifest::fromJson($manifestJson);
+        $sha = hash('sha256', $manifestJson);
+        $existing = $this->versionRow($m->id(), $m->version());
+
+        if ($existing !== null) {
+            if ($existing['manifest_sha'] !== $sha) {
+                throw new UploadError("Version {$m->version()} of {$m->id()} already exists with a different manifest. Give the new package a new version.");
+            }
+        } else {
+            $this->db->beginTransaction();
+            try {
+                $p = $this->db->prepare('SELECT id FROM products WHERE id = ?');
+                $p->execute([$m->id()]);
+                if ($p->fetch() === false) {
+                    $name = Labels::pick($m->product['name'] ?? null, 'en') ?? $m->id();
+                    $this->db->prepare('INSERT INTO products (id, name, published_version, created_at) VALUES (?, ?, NULL, ?)')
+                        ->execute([$m->id(), $name, Db::now()]);
+                }
+                $this->db->prepare('INSERT INTO package_versions (product_id, version, status, manifest_json, manifest_sha, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                    ->execute([$m->id(), $m->version(), 'uploading', $manifestJson, $sha, Db::now()]);
+                $ins = $this->db->prepare('INSERT INTO package_files (product_id, version, path, sha256, size) VALUES (?, ?, ?, ?, ?)');
+                foreach ($m->files as $path => $f) {
+                    $ins->execute([$m->id(), $m->version(), $path, $f['sha256'], $f['size']]);
+                }
+                $this->db->commit();
+            } catch (\Throwable $e) {
+                $this->db->rollBack();
+                throw $e;
+            }
+        }
+
+        $status = $this->refreshStatus($m->id(), $m->version());
+        return ['product' => $m->id(), 'version' => $m->version(), 'status' => $status, 'needed' => $this->neededPaths($m->id(), $m->version())];
+    }
+
+    /** @return array{status:string,remaining:int} */
+    public function putFile(string $product, string $version, string $path, string $tmpFile): array
+    {
+        $q = $this->db->prepare('SELECT sha256, size FROM package_files WHERE product_id = ? AND version = ? AND path = ?');
+        $q->execute([$product, $version, $path]);
+        $row = $q->fetch();
+        if ($row === false) {
+            throw new UploadError("$path is not in the manifest of $product $version.");
+        }
+        $this->files->put($tmpFile, $row['sha256'], (int) $row['size']);
+        $this->db->prepare('INSERT INTO blobs (sha256, size, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?)')
+            ->execute([$row['sha256'], (int) $row['size'], Db::now(), $row['sha256']]);
+        $status = $this->refreshStatus($product, $version);
+        return ['status' => $status, 'remaining' => count($this->neededPaths($product, $version))];
+    }
+
+    public function publish(string $product, string $version): void
+    {
+        $row = $this->versionRow($product, $version);
+        if ($row === null || $row['status'] !== 'ready') {
+            throw new UploadError("$product $version is not fully uploaded yet.");
+        }
+        $this->db->prepare('UPDATE products SET published_version = ? WHERE id = ?')->execute([$version, $product]);
+    }
+
+    public function publishedManifest(string $product): ?Manifest
+    {
+        $q = $this->db->prepare('SELECT v.manifest_json FROM products p JOIN package_versions v ON v.product_id = p.id AND v.version = p.published_version WHERE p.id = ?');
+        $q->execute([$product]);
+        $json = $q->fetchColumn();
+        return $json === false ? null : Manifest::fromJson((string) $json);
+    }
+
+    public function manifest(string $product, string $version): ?Manifest
+    {
+        $row = $this->versionRow($product, $version);
+        return $row === null ? null : Manifest::fromJson($row['manifest_json']);
+    }
+
+    /** Stored file for a path of a ready version, or null. */
+    public function filePath(string $product, string $version, string $path): ?string
+    {
+        $q = $this->db->prepare('SELECT f.sha256 FROM package_files f JOIN package_versions v ON v.product_id = f.product_id AND v.version = f.version WHERE f.product_id = ? AND f.version = ? AND f.path = ? AND v.status = ?');
+        $q->execute([$product, $version, $path, 'ready']);
+        $sha = $q->fetchColumn();
+        return $sha === false ? null : $this->files->path((string) $sha);
+    }
+
+    /** @return list<string> */
+    private function neededPaths(string $product, string $version): array
+    {
+        $q = $this->db->prepare('SELECT path, sha256 FROM package_files WHERE product_id = ? AND version = ? ORDER BY path');
+        $q->execute([$product, $version]);
+        $needed = [];
+        foreach ($q->fetchAll() as $r) {
+            if (!$this->files->has($r['sha256'])) {
+                $needed[] = $r['path'];
+            }
+        }
+        return $needed;
+    }
+
+    private function refreshStatus(string $product, string $version): string
+    {
+        $status = $this->neededPaths($product, $version) === [] ? 'ready' : 'uploading';
+        $this->db->prepare('UPDATE package_versions SET status = ? WHERE product_id = ? AND version = ?')->execute([$status, $product, $version]);
+        return $status;
+    }
+
+    /** @return array<string,string>|null */
+    private function versionRow(string $product, string $version): ?array
+    {
+        $q = $this->db->prepare('SELECT * FROM package_versions WHERE product_id = ? AND version = ?');
+        $q->execute([$product, $version]);
+        $r = $q->fetch();
+        return $r === false ? null : $r;
+    }
+}

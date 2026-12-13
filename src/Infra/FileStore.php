@@ -1,0 +1,50 @@
+<?php
+declare(strict_types=1);
+
+namespace Cpq\Infra;
+
+/** Stores package files by SHA-256 under a directory outside the web root. */
+final class FileStore
+{
+    public function __construct(private readonly string $dir)
+    {
+    }
+
+    public function path(string $sha256): string
+    {
+        if (!preg_match('/^[0-9a-f]{64}$/', $sha256)) {
+            throw new \InvalidArgumentException('Bad hash');
+        }
+        return $this->dir . '/' . substr($sha256, 0, 2) . '/' . $sha256;
+    }
+
+    public function has(string $sha256): bool
+    {
+        return is_file($this->path($sha256));
+    }
+
+    /** Moves $tmpFile into the store if its size and hash match. */
+    public function put(string $tmpFile, string $expectedSha, int $expectedSize): void
+    {
+        $size = filesize($tmpFile);
+        if ($size !== $expectedSize) {
+            throw new UploadError("The file is $size bytes; the manifest says $expectedSize.");
+        }
+        $sha = hash_file('sha256', $tmpFile);
+        if ($sha !== $expectedSha) {
+            throw new UploadError('The file does not match its sha256 in the manifest.');
+        }
+        $target = $this->path($sha);
+        if (is_file($target)) {
+            return;
+        }
+        if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0775, true) && !is_dir(dirname($target))) {
+            throw new \RuntimeException('Cannot create storage folder.');
+        }
+        $partial = $target . '.part' . bin2hex(random_bytes(4));
+        if (!copy($tmpFile, $partial) || !rename($partial, $target)) {
+            @unlink($partial);
+            throw new \RuntimeException('Cannot write the file to storage.');
+        }
+    }
+}

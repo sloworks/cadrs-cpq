@@ -1,0 +1,110 @@
+<?php
+declare(strict_types=1);
+
+namespace Cpq\Core;
+
+/**
+ * List-price calculation. Amounts are integer minor units (cents) to avoid rounding drift.
+ *
+ * Price lines are keyed by price code: a BOM part number, or a code the admin gives a
+ * commercial option (delivery, assembly). Units:
+ *   each : amount × BOM quantity
+ *   m2   : amount × areaM2 × BOM quantity (for example an oak top priced per m²)
+ *   fixed: amount once per configured product, whatever the quantity in the BOM
+ *
+ * The server always recalculates on a quote request; the browser's figure is a preview.
+ */
+final class Pricing
+{
+    /**
+     * @param array<string,array{amount:int,unit?:string,vatPercent?:float,label?:string}> $priceLines
+     * @param list<array{percent?:float,amount?:int,minNet?:int,label?:string}> $discounts
+     */
+    public function __construct(
+        private readonly array $priceLines,
+        private readonly array $discounts = [],
+        private readonly float $defaultVatPercent = 25.5,
+    ) {
+    }
+
+    /**
+     * @param list<array<string,mixed>> $bom rows from combinations/<key>.json
+     * @param list<string> $extraCodes price codes of commercial options the customer chose
+     * @return array{lines:list<array<string,mixed>>,missing:list<string>,net:int,discount:int,vat:int,gross:int}
+     */
+    public function quote(array $bom, array $extraCodes = [], int $quantity = 1, string $baseCode = 'BASE'): array
+    {
+        $lines = [];
+        $missing = [];
+
+        $add = function (string $code, float $qty, float $area) use (&$lines, &$missing): void {
+            $p = $this->priceLines[$code] ?? null;
+            if ($p === null) {
+                $missing[] = $code;
+                return;
+            }
+            $unit = $p['unit'] ?? 'each';
+            $factor = match ($unit) {
+                'm2' => $area * $qty,
+                'fixed' => 1.0,
+                default => $qty,
+            };
+            $lines[] = [
+                'code' => $code,
+                'label' => $p['label'] ?? $code,
+                'unit' => $unit,
+                'factor' => round($factor, 4),
+                'unitAmount' => $p['amount'],
+                'net' => (int) round($p['amount'] * $factor),
+                'vatPercent' => (float) ($p['vatPercent'] ?? $this->defaultVatPercent),
+            ];
+        };
+
+        if (isset($this->priceLines[$baseCode])) {
+            $add($baseCode, 1, 0);
+        }
+        foreach ($bom as $row) {
+            $code = (string) ($row['priceCode'] ?? $row['partNumber'] ?? '');
+            if ($code === '') {
+                continue;
+            }
+            $add($code, (float) ($row['quantity'] ?? 1), (float) ($row['areaM2'] ?? 0));
+        }
+        foreach ($extraCodes as $code) {
+            $add($code, 1, 0);
+        }
+
+        foreach ($lines as &$l) {
+            $l['net'] *= $quantity;
+        }
+        unset($l);
+
+        $net = array_sum(array_column($lines, 'net'));
+
+        $discount = 0;
+        foreach ($this->discounts as $d) {
+            if ($net < ($d['minNet'] ?? 0)) {
+                continue;
+            }
+            $discount += isset($d['percent']) ? (int) round($net * $d['percent'] / 100) : (int) ($d['amount'] ?? 0);
+        }
+        $discount = min($discount, $net);
+
+        // Spread the discount over lines in proportion, so VAT is right when rates differ.
+        $vat = 0;
+        foreach ($lines as $l) {
+            $share = $net > 0 ? $l['net'] - $discount * $l['net'] / $net : 0;
+            $vat += $share * $l['vatPercent'] / 100;
+        }
+        $vat = (int) round($vat);
+
+        return [
+            'lines' => $lines,
+            'missing' => array_values(array_unique($missing)),
+            'net' => $net,
+            'discount' => $discount,
+            'vat' => $vat,
+            'gross' => $net - $discount + $vat,
+        ];
+    }
+}

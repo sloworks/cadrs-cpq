@@ -1,0 +1,29 @@
+:root { font: 16px/1.45 system-ui, sans-serif; color: #1d1d1b; background: #fff; }
+body { margin: 0; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.6rem; margin: 0 0 12px; }
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+.viewer { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #f4f4f2; }
+.viewer canvas { width: 100%; height: 100%; display: block; }
+fieldset { border: 0; padding: 0; margin: 0 0 14px; }
+legend { font-weight: 600; margin-bottom: 4px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choices label { border: 1px solid #c9c9c4; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.choices label:has(input:checked) { border-color: #1d1d1b; background: #1d1d1b; color: #fff; }
+.choices input { position: absolute; opacity: 0; }
+.choices label.unavailable { opacity: .45; text-decoration: line-through; }
+.range { display: flex; gap: 10px; align-items: center; }
+.range input { flex: 1; }
+.range output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px solid #c9c9c4; border-radius: 6px; }
+.qty input { width: 5em; }
+.status { color: #a33; min-height: 1.4em; }
+.price .total { font-size: 1.8rem; font-weight: 700; }
+.price .sub { color: #666; font-size: .9rem; }
+.bom table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.bom td { padding: 2px 4px; border-bottom: 1px solid #eee; }
+.bom td.n { text-align: right; }
+.quote { display: grid; gap: 8px; margin-top: 16px; }
+.quote h2 { font-size: 1.1rem; margin: 0; }
+.quote button { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }

@@ -1,0 +1,5 @@
+# Apache (most web hotels): send /api/* to api.php and keep the Authorization header.
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^api/(.*)$ api.php/$1 [L,QSA]

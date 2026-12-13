@@ -142,12 +142,13 @@ Phase 0 measures the real sizes against this budget.
   "description": "Table 1600 × 900 × 740, oak top",
   "derived": { "legs": 4 },
   "bom": [
-    { "partNumber": "TOP-OAK-1600-900", "description": "Oak top", "quantity": 1,
+    { "partNumber": "TOP-OAK-1600-900", "priceCode": "TOP-OAK", "description": "Oak top", "quantity": 1,
       "material": "Oak", "areaM2": 1.44 },
     { "partNumber": "LEG-740", "description": "Leg", "quantity": 4, "material": "Steel" }
   ]
 }
 ```
 
-The CPQ prices BOM rows by `partNumber` (price lines) and can use quantities such as `areaM2`
-for formulas (oak priced per m²).
+The CPQ prices BOM rows by `priceCode` when a row has one, otherwise by `partNumber`, and can use
+quantities such as `areaM2` for formulas. `priceCode` lets many part numbers share one price, for
+example every oak top size priced per m² under `TOP-OAK`.
