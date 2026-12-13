@@ -581,7 +581,7 @@ export class ViewerApp {
   /** Shows a drawing in place of the 3D view; `path` gives its type by extension. */
   async openDrawing(bytes: Uint8Array, path: string): Promise<void> {
     const kind = this.opts.drawings?.kind(path);
-    if (!kind || !this.opts.drawings) throw new Error(`${path} is not a drawing this viewer shows (PDF, DXF, SVG, PNG, JPEG).`);
+    if (!kind || !this.opts.drawings) throw new Error(`${path} is not a drawing this viewer shows (PDF, DXF).`);
     if (!this.drawingView) {
       this.drawingView = this.opts.drawings.create(() => this.closeDrawing());
       this.stage.append(this.drawingView.el);
