@@ -36,7 +36,7 @@ Quotes store `product.id` + `product.version` + the combination key, so a sent q
     "units": "mm"
   },
   "inputs": [
-    { "id": "length", "label": "Length", "type": "value", "unit": "mm",
+    { "id": "length", "label": { "en": "Length", "fi": "Pituus" }, "type": "value", "unit": "mm",
       "default": 1600, "min": 800, "max": 2400, "step": 100 },
     { "id": "width", "label": "Width", "type": "value", "unit": "mm",
       "default": 900, "min": 600, "max": 1200, "step": 100 },
@@ -69,7 +69,13 @@ Quotes store `product.id` + `product.version` + the combination key, so a sent q
 ### Inputs
 
 Mirrors CADrs configuration inputs. `id` is the CADrs input name. The CPQ maps each input to a customer
-option and adds its own labels per language, pictures and order; `label` here is only a fallback.
+option and adds pictures and order.
+
+Labels are optional. `label` is either a plain string or an object keyed by language code
+(`{ "en": "Length", "fi": "Pituus" }`), read from CADrs when the input or list row has one. The CPQ
+imports them as the starting labels, and the admin can edit or add any language in the CPQ. An edit in
+the CPQ wins and is kept when a new package version is uploaded; a label the admin never touched follows
+the new package. With no label at all, the CPQ shows the input `id` until the admin sets one.
 
 | type | fields |
 | --- | --- |
@@ -119,6 +125,5 @@ for formulas (oak priced per m²).
 
 ## Open questions
 
-- Should labels per language come from CADrs too, or only from the CPQ admin (current draft: CPQ only)?
 - GLB size budget per combination (phase 0 measures it; guess 100-300 KB).
 - Split very large combination sets into several archives, or upload combinations separately?
