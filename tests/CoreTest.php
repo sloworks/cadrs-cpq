@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use Cpq\Core\Bom;
 use Cpq\Core\Configurator;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
@@ -54,52 +55,70 @@ throws(fn () => Rules::validate([['name' => 'x', 'then' => ['restrict' => 'mater
 throws(fn () => Rules::validate([['when' => ['always' => true], 'then' => ['restrict' => 'thickness', 'max' => 2]]], $inputs), ManifestError::class, 'rule without a name');
 
 // Manifest + Configurator
+// CADrs's product.json (PR 29) as CADrs writes it, plus combinations and files.
+$combo = fn ($key, $l, $h, $t) => ['key' => $key, 'values' => ['in-length' => $l, 'in-height' => $h, 'in-top' => $t]];
 $manifest = [
-    'format' => 'cadrs-cpq-package', 'formatVersion' => 0,
-    'product' => ['id' => 'table-basic', 'version' => 't.1'],
+    'format' => 'cadrs-product', 'version' => 1, 'name' => 'Table', 'generator' => 'CADrs 0.1.0',
+    'document' => ['id' => 'doc-1', 'name' => 'Tables'], 'studio' => ['id' => 'table-basic', 'name' => 'Table'],
     'inputs' => [
-        ['id' => 'length', 'label' => ['en' => 'Length', 'fi' => 'Pituus'], 'type' => 'value', 'kind' => 'length', 'default' => 1600, 'min' => 800, 'max' => 2400, 'step' => 100],
-        ['id' => 'height', 'label' => 'Height', 'type' => 'value', 'kind' => 'length', 'default' => 740, 'allowed' => [720, 740, 900]],
-        ['id' => 'top', 'type' => 'list', 'rows' => [['id' => 'oak'], ['id' => 'glass']]],
+        ['id' => 'in-length', 'name' => 'Length', 'type' => 'value', 'unit' => 'mm', 'default' => 1600.0, 'limits' => ['min' => 800, 'max' => 2400, 'allowed' => []], 'step' => 100],
+        ['id' => 'in-height', 'name' => 'Height', 'type' => 'value', 'unit' => 'mm', 'default' => 740.0, 'limits' => ['min' => null, 'max' => null, 'allowed' => [720, 740, 900]]],
+        ['id' => 'in-top', 'name' => 'Top', 'type' => 'list', 'options' => [['id' => 'r-oak', 'name' => 'Oak'], ['id' => 'r-glass', 'name' => 'Glass']], 'default' => 'r-oak'],
     ],
     'rules' => [
-        ['name' => 'Glass up to 1800', 'when' => ['input' => 'top', 'op' => '=', 'value' => 'glass'], 'then' => ['restrict' => 'length', 'max' => 1800],
+        ['name' => 'Glass up to 1800', 'when' => ['input' => 'in-top', 'op' => '=', 'value' => 'r-glass'], 'then' => ['restrict' => 'in-length', 'max' => 1800],
             'message' => ['en' => 'Glass tops are made up to 1800 mm.']],
     ],
-    'combinations' => ['keyInputs' => ['length', 'height', 'top']],
+    'combinations' => [$combo('c1', 1600, 740, 'r-oak'), $combo('c2', 1600, 740, 'r-glass'), $combo('c3', 2000, 740, 'r-oak'), $combo('c4', 1700, 740, 'r-oak')],
     'files' => [
-        ['path' => 'combinations/1600_740_oak.glb', 'size' => 3, 'sha256' => str_repeat('a', 64)],
-        ['path' => 'combinations/1600_740_glass.glb', 'size' => 3, 'sha256' => str_repeat('b', 64)],
-        ['path' => 'combinations/2000_740_oak.glb', 'size' => 3, 'sha256' => str_repeat('c', 64)],
+        ['path' => 'combinations/c1/model.glb', 'size' => 3, 'sha256' => str_repeat('a', 64)],
+        ['path' => 'combinations/c2/model.glb', 'size' => 3, 'sha256' => str_repeat('b', 64)],
+        ['path' => 'combinations/c3/model.glb', 'size' => 3, 'sha256' => str_repeat('c', 64)],
+        ['path' => 'model.cadrs', 'size' => 3, 'sha256' => str_repeat('d', 64)],
     ],
 ];
 $m = Manifest::fromArray($manifest);
-check($m->builtKeys() === ['1600_740_glass', '1600_740_oak', '2000_740_oak'], 'built keys from files');
-check($m->defaults() === ['length' => 1600, 'height' => 740, 'top' => 'oak'], 'defaults');
+check($m->builtKeys() === ['c1', 'c2', 'c3'], 'built keys: combinations with a model file');
+check($m->defaults() === ['in-length' => 1600.0, 'in-height' => 740.0, 'in-top' => 'r-oak'], 'defaults');
+check($m->id() === 'table-basic' && strlen($m->version()) === 16, 'product id is the studio id, version a content hash');
 $c = new Configurator($m);
 $r = $c->check([]);
-check($r['ok'] && $r['key'] === '1600_740_oak', 'default combination is ok');
-$r = $c->check(['length' => '2000', 'top' => 'glass']);
+check($r['ok'] && $r['key'] === 'c1', 'default combination is ok');
+$r = $c->check(['in-length' => '2000', 'in-top' => 'r-glass']);
 check(!$r['ok'] && $r['messages'] === ['Glass tops are made up to 1800 mm.'], 'restrict rule message');
-$r = $c->check(['length' => 1650]);
+$r = $c->check(['in-length' => 1650]);
 check(!$r['ok'] && $r['messages'][0] === 'Length: 1650 mm is not in steps of 100 mm from 800 mm.', 'step check');
-$r = $c->check(['length' => 3000]);
+$r = $c->check(['in-length' => 3000]);
 check(!$r['ok'] && $r['messages'][0] === 'Length: 3000 mm is above the maximum, 2400 mm.', 'limit check in CADrs words, English label');
-$r = $c->check(['height' => 730]);
+$r = $c->check(['in-height' => 730]);
 check(!$r['ok'] && $r['messages'][0] === 'Height: 730 mm is not one of the allowed values (720 mm, 740 mm, 900 mm).', 'allowed values');
-$r = $c->check(['length' => 1700]);
-check(!$r['ok'] && $r['messages'] === ['This combination has no model yet.'], 'missing pre-built model');
-check(Configurator::key(['a', 'b', 'c'], ['a' => 1.5, 'b' => true, 'c' => 'x']) === '1.5_1_x', 'key formatting');
+$r = $c->check(['in-length' => 1700]);
+check(!$r['ok'] && $r['key'] === 'c4' && $r['messages'] === ['This combination has no model yet.'], 'combination without its model file');
+$r = $c->check(['in-length' => 1800]);
+check(!$r['ok'] && $r['key'] === null && $r['messages'] === ['This combination has no model yet.'], 'values with no combination');
 
 $bad = $manifest;
-$bad['rules'][0]['when']['input'] = 'width';
+$bad['rules'][0]['when']['input'] = 'in-width';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'rule on unknown input');
 $bad = $manifest;
 $bad['inputs'][0]['default'] = 3000;
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'default outside the limits');
 $bad = $manifest;
-unset($bad['inputs'][1]['kind']);
-throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'value input needs a CADrs kind');
+$bad['inputs'][1]['unit'] = 'cm';
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'a unit CADrs does not write');
+$bad = $manifest;
+$bad['combinations'][0]['values'] = ['in-length' => 1600];
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'combination without every input');
+$bad = $manifest;
+$bad['version'] = 2;
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'newer product.json version refused');
+
+// Bom: CADrs get_bom cells to pricing rows
+$b = Bom::fromCadrs(['properties' => ['Part number' => 'TBL-1'], 'rows' => [
+    ['quantity' => 4, 'cells' => ['Part number' => 'LEG-710', 'Price code' => 'LEG', 'Area m²' => 0.1]],
+    ['quantity' => 1, 'excluded' => true, 'cells' => ['Part number' => 'X']],
+]]);
+check($b['partNumber'] === 'TBL-1' && $b['bom'] === [['partNumber' => 'LEG-710', 'priceCode' => 'LEG', 'areaM2' => 0.1, 'quantity' => 4]], 'BOM cells by property label, excluded rows left out');
 $bad = $manifest;
 $bad['files'][0]['path'] = '../etc/passwd';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'path traversal refused');

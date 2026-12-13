@@ -1,4 +1,4 @@
-import { api, combinationKey, type CheckResult, type Input, type ProductConfig, type Values } from './api';
+import { api, sameValues, type CheckResult, type Input, type ProductConfig, type Values } from './api';
 import { Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
@@ -20,7 +20,6 @@ function money(minor: number, currency: string): string {
 async function start(): Promise<void> {
   const cfg = await api.product(productId, lang);
   document.title = cfg.product.name;
-  const built = new Set(cfg.builtKeys);
   const values: Values = {};
   for (const i of cfg.inputs) values[i.id] = i.default ?? (i.type === 'checkbox' ? false : i.type === 'list' ? i.rows![0].id : (i.allowed?.[0] ?? i.min!));
   let quantity = 1;
@@ -54,9 +53,9 @@ async function start(): Promise<void> {
     for (const input of cfg.inputs) {
       if (input.type !== 'list') continue;
       for (const row of input.rows!) {
-        const key = combinationKey(cfg.keyInputs, { ...values, [input.id]: row.id });
+        const want = { ...values, [input.id]: row.id };
         const radio = controls.get(input.id)!.querySelector<HTMLInputElement>(`input[value="${CSS.escape(row.id)}"]`)!;
-        radio.parentElement!.classList.toggle('unavailable', !built.has(key));
+        radio.parentElement!.classList.toggle('unavailable', !cfg.combinations.some((c) => sameValues(c.values, want)));
       }
     }
   }

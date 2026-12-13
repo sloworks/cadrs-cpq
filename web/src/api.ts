@@ -19,8 +19,8 @@ export interface ProductConfig {
   product: { id: string; version: string; name: string };
   inputs: Input[];
   rules: RestrictRule[];
-  keyInputs: string[];
-  builtKeys: string[];
+  /** Pre-built combinations that have a model: every input's value. */
+  combinations: { key: string; values: Values }[];
   currency: string | null;
 }
 export interface BomRow { partNumber: string; description?: string; quantity?: number; material?: string; areaM2?: number }
@@ -55,11 +55,11 @@ export const api = {
 };
 
 /** Same key scheme as Cpq\Core\Configurator::key (docs/package-format.md). */
-export function combinationKey(keyInputs: string[], values: Values): string {
-  return keyInputs.map((id) => {
-    const v = values[id];
-    if (typeof v === 'boolean') return v ? '1' : '0';
-    if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(+v.toFixed(6));
-    return String(v);
-  }).join('_');
+/** Whether a combination has these values, numbers equal up to rounding as in CADrs. */
+export function sameValues(combination: Values, values: Values): boolean {
+  return Object.entries(combination).every(([id, v]) => {
+    const mine = values[id];
+    if (typeof v === 'number' && typeof mine === 'number') return Math.abs(v - mine) <= 1e-9 * Math.max(Math.abs(v), 1);
+    return v === mine;
+  });
 }

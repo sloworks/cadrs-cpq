@@ -3,17 +3,22 @@ declare(strict_types=1);
 
 namespace Cpq\Core;
 
-/** A validated product package manifest (docs/package-format.md, format version 0). */
+/**
+ * A validated product package manifest: CADrs's `product.json` (format `cadrs-product`,
+ * version 1) with the CPQ's `files` list and the pre-built `combinations`
+ * (docs/package-format.md).
+ */
 final class Manifest
 {
-    public const FORMAT = 'cadrs-cpq-package';
-    public const FORMAT_VERSION = 0;
+    public const FORMAT = 'cadrs-product';
+    public const VERSION = 1;
+    private const ID = '/^[A-Za-z0-9_-]{1,64}$/';
 
     /**
-     * @param array<string,mixed> $product
-     * @param array<string,array<string,mixed>> $inputs keyed by input id, in manifest order
+     * @param array<string,mixed> $product id, version, name
+     * @param array<string,array<string,mixed>> $inputs keyed by input id, in manifest order, normalized
      * @param list<array<string,mixed>> $rules
-     * @param list<string> $keyInputs
+     * @param list<array{key:string,values:array<string,mixed>}> $combinations
      * @param array<string,array{size:int,sha256:string}> $files keyed by path
      * @param array<string,mixed> $raw
      */
@@ -21,95 +26,59 @@ final class Manifest
         public readonly array $product,
         public readonly array $inputs,
         public readonly array $rules,
-        public readonly array $keyInputs,
+        public readonly array $combinations,
         public readonly array $files,
         public readonly array $raw,
     ) {
     }
 
+    /** The version is the manifest's content hash: CADrs's product.json has none. */
     public static function fromJson(string $json): self
     {
         $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         if (!is_array($data)) {
             throw new ManifestError('The manifest must be a JSON object.');
         }
-        return self::fromArray($data);
+        return self::fromArray($data, substr(hash('sha256', $json), 0, 16));
     }
 
     /** @param array<string,mixed> $d */
-    public static function fromArray(array $d): self
+    public static function fromArray(array $d, ?string $version = null): self
     {
         if (($d['format'] ?? null) !== self::FORMAT) {
-            throw new ManifestError('Not a CADrs CPQ package manifest.');
+            throw new ManifestError('Not a CADrs product package (format cadrs-product).');
         }
-        if (($d['formatVersion'] ?? null) !== self::FORMAT_VERSION) {
-            throw new ManifestError('Unsupported formatVersion ' . json_encode($d['formatVersion'] ?? null) . '.');
+        if (!is_int($d['version'] ?? null) || $d['version'] > self::VERSION) {
+            throw new ManifestError('Unsupported product package version ' . json_encode($d['version'] ?? null) . '.');
         }
-        $product = $d['product'] ?? null;
-        foreach (['id', 'version'] as $f) {
-            if (!is_array($product) || !is_string($product[$f] ?? null) || !preg_match('/^[A-Za-z0-9._-]{1,64}$/', $product[$f])) {
-                throw new ManifestError("product.$f is missing or has characters other than letters, digits, . _ -");
-            }
+        $studio = $d['studio']['id'] ?? null;
+        if (!is_string($studio) || !preg_match(self::ID, $studio)) {
+            throw new ManifestError('studio.id is missing or has characters other than letters, digits, _ and -.');
         }
+        $product = [
+            'id' => $studio,
+            'version' => $version ?? substr(hash('sha256', json_encode($d, JSON_THROW_ON_ERROR)), 0, 16),
+            'name' => $d['label'] ?? $d['name'] ?? $studio,
+        ];
 
         $inputs = [];
         foreach ($d['inputs'] ?? [] as $i => $in) {
             $id = is_array($in) ? ($in['id'] ?? null) : null;
-            if (!is_string($id) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $id)) {
-                throw new ManifestError("inputs[$i].id is missing or not a valid name.");
+            if (!is_string($id) || !preg_match(self::ID, $id)) {
+                throw new ManifestError("inputs[$i].id is missing or has characters other than letters, digits, _ and -.");
             }
             if (isset($inputs[$id])) {
                 throw new ManifestError("Input $id appears twice.");
             }
-            $type = $in['type'] ?? null;
-            if ($type === 'value') {
-                $kind = $in['kind'] ?? null;
-                if (!in_array($kind, ['length', 'angle', 'number'], true)) {
-                    throw new ManifestError("Value input $id needs kind length (mm), angle (degrees) or number.");
-                }
-                $stepped = isset($in['allowed']) || (isset($in['min'], $in['max'], $in['step']));
-                if (!$stepped) {
-                    throw new ManifestError("Value input $id needs either allowed values or min, max and step.");
-                }
-                if (isset($in['allowed']) && (!is_array($in['allowed']) || $in['allowed'] === [])) {
-                    throw new ManifestError("Value input $id has an empty allowed list.");
-                }
-                if (isset($in['step']) && (float) $in['step'] <= 0) {
-                    throw new ManifestError("Value input $id needs a step above 0.");
-                }
-                $limits = ValueLimits::fromArray($in);
-                $problem = $limits->problem($kind) ?? (isset($in['default']) ? $limits->check((float) $in['default'], $kind) : null);
-                if ($problem !== null) {
-                    throw new ManifestError("Value input $id: $problem.");
-                }
-            } elseif ($type === 'list') {
-                if (!is_array($in['rows'] ?? null) || $in['rows'] === []) {
-                    throw new ManifestError("List input $id has no rows.");
-                }
-                foreach ($in['rows'] as $row) {
-                    if (!is_string($row['id'] ?? null) || !preg_match('/^[A-Za-z0-9_-]+$/', $row['id'])) {
-                        throw new ManifestError("A row of list input $id has an id other than letters, digits, _ and -.");
-                    }
-                }
-            } elseif ($type !== 'checkbox') {
-                throw new ManifestError("Input $id has unknown type " . json_encode($type) . '.');
-            }
-            $inputs[$id] = $in;
+            $inputs[$id] = self::input($id, $in);
         }
 
         $rules = Rules::validate(array_values($d['rules'] ?? []), $inputs);
 
-        $keyInputs = $d['combinations']['keyInputs'] ?? array_keys($inputs);
-        foreach ($keyInputs as $k) {
-            if (!isset($inputs[$k])) {
-                throw new ManifestError("combinations.keyInputs names unknown input $k.");
-            }
-        }
-
         $files = [];
         foreach ($d['files'] ?? [] as $i => $f) {
             $path = $f['path'] ?? null;
-            if (!is_string($path) || !preg_match('#^[A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*$#', $path) || str_contains($path, '..')) {
+            if (!is_string($path) || !preg_match('#^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$#', $path) || str_contains($path, '..')) {
                 throw new ManifestError("files[$i].path is not a plain relative path.");
             }
             if (!is_int($f['size'] ?? null) || $f['size'] < 0 || !is_string($f['sha256'] ?? null) || !preg_match('/^[0-9a-f]{64}$/', $f['sha256'])) {
@@ -118,7 +87,85 @@ final class Manifest
             $files[$path] = ['size' => $f['size'], 'sha256' => $f['sha256']];
         }
 
-        return new self($product, $inputs, $rules, array_values($keyInputs), $files, $d);
+        $combinations = [];
+        foreach ($d['combinations'] ?? [] as $i => $c) {
+            $key = $c['key'] ?? null;
+            if (!is_string($key) || !preg_match(self::ID, $key)) {
+                throw new ManifestError("combinations[$i].key is missing or has characters other than letters, digits, _ and -.");
+            }
+            if (!is_array($c['values'] ?? null) || array_diff_key($inputs, $c['values']) !== [] || array_diff_key($c['values'], $inputs) !== []) {
+                throw new ManifestError("Combination $key needs a value for every input and no others.");
+            }
+            $combinations[] = ['key' => $key, 'values' => $c['values']];
+        }
+
+        return new self($product, $inputs, $rules, $combinations, $files, $d);
+    }
+
+    /**
+     * CADrs's input as the CPQ uses it: `label` (else CADrs's name), a value's `kind` from its
+     * unit and its `limits` at the top, a list's options as `rows`.
+     *
+     * @param array<string,mixed> $in
+     * @return array<string,mixed>
+     */
+    private static function input(string $id, array $in): array
+    {
+        $out = ['id' => $id, 'name' => (string) ($in['name'] ?? $id), 'type' => $in['type'] ?? null];
+        $out['label'] = $in['label'] ?? $out['name'];
+        switch ($out['type']) {
+            case 'value':
+                $kind = ['mm' => 'length', 'deg' => 'angle', '' => 'number'][$in['unit'] ?? ''] ?? null;
+                if ($kind === null) {
+                    throw new ManifestError("Value input {$out['name']} has unit " . json_encode($in['unit']) . '; CADrs writes mm, deg or an empty unit.');
+                }
+                $limits = (array) ($in['limits'] ?? []);
+                $out += ['kind' => $kind, 'default' => (float) ($in['default'] ?? 0)];
+                foreach (['min', 'max'] as $f) {
+                    if (isset($limits[$f])) {
+                        $out[$f] = (float) $limits[$f];
+                    }
+                }
+                if (!empty($limits['allowed'])) {
+                    $out['allowed'] = array_map('floatval', $limits['allowed']);
+                }
+                if (isset($in['step'])) {
+                    $out['step'] = (float) $in['step'];
+                    if ($out['step'] <= 0) {
+                        throw new ManifestError("Value input {$out['name']} needs a step above 0.");
+                    }
+                }
+                if (!isset($out['allowed']) && !isset($out['min'], $out['max'], $out['step'])) {
+                    throw new ManifestError("Value input {$out['name']} needs allowed values, or a minimum, maximum and step.");
+                }
+                $l = ValueLimits::fromArray($out);
+                if (($p = $l->problem($kind) ?? $l->check($out['default'], $kind)) !== null) {
+                    throw new ManifestError("Value input {$out['name']}: $p.");
+                }
+                break;
+            case 'list':
+                $out['rows'] = [];
+                foreach ($in['options'] ?? [] as $o) {
+                    if (!is_string($o['id'] ?? null) || !preg_match(self::ID, $o['id'])) {
+                        throw new ManifestError("An option of list input {$out['name']} has an id other than letters, digits, _ and -.");
+                    }
+                    $out['rows'][] = ['id' => $o['id'], 'name' => (string) ($o['name'] ?? $o['id']), 'label' => $o['label'] ?? $o['name'] ?? $o['id']];
+                }
+                if ($out['rows'] === []) {
+                    throw new ManifestError("List input {$out['name']} has no options.");
+                }
+                $out['default'] = $in['default'] ?? $out['rows'][0]['id'];
+                if (!in_array($out['default'], array_column($out['rows'], 'id'), true)) {
+                    throw new ManifestError("List input {$out['name']}: the default is not one of its options.");
+                }
+                break;
+            case 'checkbox':
+                $out['default'] = (bool) ($in['default'] ?? false);
+                break;
+            default:
+                throw new ManifestError("Input {$out['name']} has unknown type " . json_encode($out['type']) . '.');
+        }
+        return $out;
     }
 
     public function id(): string
@@ -131,13 +178,23 @@ final class Manifest
         return $this->product['version'];
     }
 
+    public function modelPath(string $key): string
+    {
+        return "combinations/$key/model.glb";
+    }
+
+    public function bomPath(string $key): string
+    {
+        return "combinations/$key/bom.json";
+    }
+
     /** Combination keys that have a pre-built model in the package. @return list<string> */
     public function builtKeys(): array
     {
         $keys = [];
-        foreach (array_keys($this->files) as $path) {
-            if (preg_match('#^combinations/(.+)\.glb$#', $path, $m)) {
-                $keys[] = $m[1];
+        foreach ($this->combinations as $c) {
+            if (isset($this->files[$this->modelPath($c['key'])])) {
+                $keys[] = $c['key'];
             }
         }
         sort($keys);
@@ -147,14 +204,6 @@ final class Manifest
     /** Default value of every input. @return array<string,mixed> */
     public function defaults(): array
     {
-        $out = [];
-        foreach ($this->inputs as $id => $in) {
-            $out[$id] = $in['default'] ?? match ($in['type']) {
-                'value' => $in['allowed'][0] ?? $in['min'],
-                'list' => $in['rows'][0]['id'],
-                'checkbox' => false,
-            };
-        }
-        return $out;
+        return array_map(fn ($in) => $in['default'], $this->inputs);
     }
 }

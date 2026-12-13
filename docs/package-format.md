@@ -1,128 +1,107 @@
-# CADrs product package format (draft v0)
+# CADrs product package, as the CPQ reads it
 
-Status: draft for review. This is the contract between CADrs (phase 1: "Publish product package" and
-"Pre-build command") and the CPQ (phase 2). Once it is agreed, both sides can be built in parallel.
+The CPQ reads the package that CADrs's **Publish product package…** writes (sloworks/cadrs PR 29,
+`docs/product-package.md` there): a `.cadrs-product` ZIP holding `product.json`, `model.cadrs` and
+`preview.png`. This page is what the CPQ needs on top of that: limits, rules and pre-built
+combinations, which CADrs's work list (`docs/work/cpq.md`) has still to write.
 
 See the plan: "CPQ tool for CADrs: plan" (Claude Doc).
 
 ## What a package is
 
-A package is one product version: a folder that CADrs writes, holding a manifest and the files it lists.
-The CPQ never edits it.
-
 ```
-manifest.json            required: product, inputs, rules, BOM columns, file list with hashes
-combinations/<key>.glb   option B: one pre-built model per allowed combination
-combinations/<key>.json  option B: BOM rows for that combination
-thumbnails/<key>.png     optional: small picture per combination
-studio.cadrs             option A only (later): the studio for the in-browser viewer
+product.json                       CADrs's manifest (version 1), plus `combinations`
+model.cadrs                        the whole CADrs document (for the in-browser viewer later)
+preview.png                        the document's thumbnail
+combinations/<key>/model.glb       option B: one pre-built model per allowed combination
+combinations/<key>/bom.json        option B: its BOM
 ```
 
-A package is immutable. A new model version means a new package with a new `version`.
-Quotes store `product.id` + `product.version` + the combination key, so a sent quote can always be rebuilt.
+A package is immutable. The CPQ names its version by the content: the first 16 hex digits of the
+sha256 of the manifest it receives, so the same package uploaded twice is the same version and any
+change is a new one. Quotes store the product id, the version and the combination key, so a sent
+quote can always be rebuilt.
 
 ### Upload
 
 The package is not sent as one archive, because web hotels often limit uploads to 8-64 MB and the
-table's models come to about 0.1-0.3 GB. The manifest goes first, then each file goes on its own:
+table's models come to about 0.1-0.3 GB. `tools/upload-package.php` takes the `.cadrs-product`
+file (or a folder with the same contents) on the admin's computer and:
 
-1. Upload `manifest.json`. The CPQ creates the product version as `uploading` and answers with the
-   files it still needs. It compares each file's `sha256` with the files it already stores, so a file
-   that is the same as in an earlier version is reused, not sent again.
-2. Upload each needed file in its own request, under its path from the manifest. The CPQ checks its
-   size and `sha256` and refuses a file that does not match.
-3. When every listed file is stored, the version becomes `ready`, and the admin can publish it.
+1. Adds `files` to `product.json`: every other entry's `path`, `size` in bytes and `sha256` in hex.
+   CADrs does not write `files`.
+2. Sends that manifest. The CPQ creates the version as `uploading` and answers with the files it
+   still needs. A file whose `sha256` it already stores is reused, not sent again.
+3. Sends each needed file in its own request. The CPQ checks its size and `sha256`.
+4. When every listed file is stored the version is `ready`, and the admin can publish it.
 
 If an upload stops, running it again sends only the files still missing. Files are stored by hash,
-so versions share the files they have in common. The admin side first offers a page that uploads a
-chosen folder this way; later CADrs can call the same endpoints directly.
+so versions share the files they have in common.
 
-## manifest.json
+## product.json
 
 ```json
 {
-  "format": "cadrs-cpq-package",
-  "formatVersion": 0,
-  "product": {
-    "id": "table-basic",
-    "version": "2026-12-20.1",
-    "name": "Table",
-    "cadrsDocument": "table.cadrs",
-    "cadrsVersion": "V3"
-  },
+  "format": "cadrs-product",
+  "version": 1,
+  "name": "Table",
+  "generator": "CADrs 0.1.0",
+  "document": { "id": "3f2a…", "name": "Tables" },
+  "studio": { "id": "9b1c…", "name": "Table" },
   "inputs": [
-    { "id": "length", "label": { "en": "Length", "fi": "Pituus" }, "type": "value", "kind": "length",
-      "default": 1600, "min": 800, "max": 2400, "step": 100 },
-    { "id": "width", "label": "Width", "type": "value", "kind": "length",
-      "default": 900, "min": 600, "max": 1200, "step": 100 },
-    { "id": "height", "label": "Height", "type": "value", "kind": "length",
-      "default": 740, "allowed": [720, 740, 900] },
-    { "id": "top", "label": "Top", "type": "list", "default": "oak",
-      "rows": [
-        { "id": "oak", "label": "Oak" },
-        { "id": "birch", "label": "Birch" },
-        { "id": "glass", "label": "Glass" }
-      ] }
+    { "id": "a1…", "name": "Top", "type": "list",
+      "options": [ { "id": "r1…", "name": "Oak" }, { "id": "r2…", "name": "Glass" } ],
+      "default": "r1…" },
+    { "id": "a2…", "name": "Length", "type": "value", "unit": "mm", "default": 1600.0,
+      "limits": { "min": 800, "max": 2400, "allowed": [] }, "step": 100 },
+    { "id": "a3…", "name": "Height", "type": "value", "unit": "mm", "default": 740.0,
+      "limits": { "min": null, "max": null, "allowed": [720, 740, 900] } },
+    { "id": "a4…", "name": "Shelf", "type": "checkbox", "default": true }
   ],
   "rules": [
-    { "name": "Six legs",
-      "when": { "input": "length", "op": ">", "value": 2000 },
-      "then": { "drive": "legs", "value": 6 } },
     { "name": "Glass up to 1800",
-      "when": { "input": "top", "op": "=", "value": "glass" },
-      "then": { "restrict": "length", "max": 1800 },
-      "message": { "en": "Glass tops are made up to 1800 mm." } }
+      "when": { "input": "a1…", "op": "=", "value": "r2…" },
+      "then": { "restrict": "a2…", "max": 1800 } }
   ],
-  "bomColumns": ["partNumber", "description", "quantity", "material", "areaM2"],
-  "combinations": {
-    "keyInputs": ["length", "width", "height", "top"],
-    "count": 945
-  },
-  "files": [
-    { "path": "combinations/1600_900_740_oak.glb", "size": 184213,
-      "sha256": "9f2c…" },
-    { "path": "combinations/1600_900_740_oak.json", "size": 1210,
-      "sha256": "41ab…" }
+  "combinations": [
+    { "key": "c0001", "values": { "a1…": "r1…", "a2…": 1600, "a3…": 740, "a4…": true } }
   ]
 }
 ```
 
-`files` lists every file of the package except the manifest itself, with its size in bytes and its
-SHA-256 in hex. Only two entries are shown here.
+Everything above `rules` is CADrs PR 29 as written. The CPQ uses:
 
-### Inputs
-
-Mirrors CADrs configuration inputs. `id` is the CADrs input name. The CPQ maps each input to a customer
-option and adds pictures and order.
-
-Labels are optional. `label` is either a plain string or an object keyed by language code
-(`{ "en": "Length", "fi": "Pituus" }`), read from CADrs when the input or list row has one. The CPQ
-imports them as the starting labels, and the admin can edit or add any language in the CPQ. An edit in
-the CPQ wins and is kept when a new package version is uploaded; a label the admin never touched follows
-the new package. With no label at all, the CPQ shows the input `id` until the admin sets one.
+- `studio.id` as the product id, so prices and labels stay with the product when it is published
+  again. `name` is the product's name.
+- Input and option `id`s, which CADrs keeps when an input or option is renamed, for values, rules,
+  combinations and label edits. They may hold only letters, digits, `_` and `-`.
+- `name` as the starting label. An optional `label` (a string, or an object keyed by language,
+  `{ "en": "Length", "fi": "Pituus" }`) on the product, an input or an option takes its place. The
+  admin can edit or add any language in the CPQ; an edit wins and is kept when a new version is
+  uploaded.
 
 | type | fields |
 | --- | --- |
-| `value` | `kind`, `default`, `min`, `max`, `allowed`, `step` |
-| `list` | `rows` with `id` (the CADrs row name) and `label`; `default` is a row id |
+| `value` | `unit` (`mm`, `deg`, or empty for a number), `default`, `limits`, `step` |
+| `list` | `options` with `id` and `name`; `default` is an option id |
 | `checkbox` | `default` (true/false) |
 
-A `value` input is CADrs's Value input with its `ValueLimits` (sloworks/cadrs PR 27, part of #850):
+A `value` input is CADrs's Value input with its `ValueLimits` (sloworks/cadrs PR 27, part of #850;
+PR 29 writes them empty until both are in):
 
-- `kind` is CADrs's `ValueKind`: `length` (mm), `angle` (degrees) or `number`. Values are always in
-  those units, as CADrs stores them; there is no `unit` field.
-- `min` and `max` include their ends; `allowed` lists the values it may take. Both may be given, and
-  then every allowed value must lie in the range. Values are equal up to rounding (1e-9 relative),
-  as in CADrs.
-- `step` is not in CADrs: the pre-build command adds it (or exports `allowed`) so that the set of
-  combinations is finite. Every `value` input needs `allowed`, or `min`, `max` and `step`.
+- Values are in mm and degrees, as CADrs stores them.
+- `limits.min` and `limits.max` include their ends (`null`: none); a non-empty `limits.allowed`
+  lists the values it may take, and then each must lie in the range. Values are equal up to
+  rounding (1e-9 relative), as in CADrs.
+- `step` is not in CADrs. The pre-build adds it, or exports `allowed`, so that the set of
+  combinations is finite: every `value` input needs `allowed`, or `min`, `max` and `step`.
 - A refused value gets CADrs's message with the input's label in front: "Length: 3000 mm is above
   the maximum, 2400 mm."
 
-### Rules (technical, from CADrs, upstream #850)
+## Rules (technical, from CADrs, upstream #850)
 
-`rules` is CADrs's rules list for the configuration (spec: `docs/work/studio/config-rules.md` in
-sloworks/cadrs, PR 27), exported as it is: an ordered list, each rule with a `name`, `enabled`
+CADrs PR 29 writes `rules` empty until its rules exist; this is the shape proposed for it, CADrs's
+rules list (spec: `docs/work/studio/config-rules.md` in sloworks/cadrs, PR 27) as JSON: an ordered list, each rule with a `name`, `enabled`
 (default true), a condition `when` (default always) and an effect `then`.
 
 Conditions:
@@ -130,7 +109,7 @@ Conditions:
 | JSON | meaning |
 | --- | --- |
 | `{ "always": true }` | always |
-| `{ "input": "length", "op": ">", "value": 2000 }` | an input, or a value driven by an earlier rule, compared with a value. `op`: `=` `≠` `<` `≤` `>` `≥` (or `!=` `<=` `>=`). Numbers compare as values; a list row id and true/false take only `=` and `≠`. |
+| `{ "input": "<input id>", "op": ">", "value": 2000 }` | an input (by id), or a value driven by an earlier rule, compared with a value. `op`: `=` `≠` `<` `≤` `>` `≥` (or `!=` `<=` `>=`). Numbers compare as values; a list option id and true/false take only `=` and `≠`. |
 | `{ "input": …, "op": …, "expression": "2 * #width" }` | compared with a CADrs expression; the CPQ cannot evaluate it |
 | `{ "feature": "Pocket 1", "suppressed": true }` | a feature suppressed or not |
 | `{ "all": […] }`, `{ "any": […] }`, `{ "not": {…} }` | combinations |
@@ -139,12 +118,12 @@ Effects:
 
 | JSON | meaning |
 | --- | --- |
-| `{ "drive": "legs", "value": 6 }` or `{ "drive": "legs", "expression": "…" }` | drive an input or column to a value |
+| `{ "drive": "legs", "value": 6 }` or `{ "drive": "legs", "expression": "…" }` | drive a column (by name) to a value |
 | `{ "suppress": "Pocket 1", "suppressed": true }` | drive a feature's suppression |
-| `{ "restrict": "length", "min": …, "max": …, "allowed": […] }` | restrict an input to a range (ends included) or allowed values; a list input takes `allowed` row ids only |
+| `{ "restrict": "<input id>", "min": …, "max": …, "allowed": […] }` | restrict an input to a range (ends included) or allowed values; a list input takes `allowed` option ids only |
 
 `message` (optional, a label like the inputs') is what the customer reads when the rule refuses a
-combination; without it the CPQ shows the rule's name and CADrs's message: "Glass up to 1800:
+combination; without it the CPQ shows the rule's name, the input's name and CADrs's message: "Glass up to 1800:
 Length: 2000 mm is above the maximum, 1800 mm."
 
 The CPQ runs the rules as CADrs does: in order, each condition seeing the earlier drives, and every
@@ -154,50 +133,49 @@ pre-built files, so the CPQ uses them only to evaluate later conditions. A condi
 still refuses what CADrs did not build. Commercial rules (prices, delivery, discounts) are never in
 the package.
 
-In format v0 a rule may not drive a customer option (an entry of `inputs`): the combination key
-would then not be what the customer chose. CADrs's own spec leaves open whether a drive wins over a
+For now a rule may not drive an entry of `inputs`: the pre-built combination would then not be
+what the customer chose. CADrs's own spec leaves open whether a drive wins over a
 typed value.
 
-### Combination key
+## Combinations (option B)
 
-Input values in `keyInputs` order, joined with `_`, booleans as `0`/`1`:
-`1600_900_740_oak`. Only allowed combinations (no rule refuses them) are built: in the
-example, 17 lengths × 7 widths × 3 heights × 2 wooden tops + 11 lengths × 7 × 3 glass tops = 945.
-The CPQ checks a combination by looking it up, and uses the rules only to explain why one is missing.
+`combinations` lists every pre-built combination: a `key` (letters, digits, `_`, `-`) and a value
+for every input (an option id, true/false, or a number). Its files are
+`combinations/<key>/model.glb` and `combinations/<key>/bom.json`, the paths CADrs's work list
+plans. Only allowed combinations (no rule refuses them) are built. The CPQ finds a customer's
+combination by its values, so the key's form is CADrs's choice.
 
-### Size budget
-
-Each combination's GLB should be about 100-300 KB, which puts the example table at about 0.1-0.3 GB.
+Each `model.glb` should be about 100-300 KB, which puts the example table at about 0.1-0.3 GB.
 Phase 0 measures the real sizes against this budget.
 
-## combinations/&lt;key&gt;.json (BOM)
+## bom.json
+
+The shape of CADrs's `get_bom` answer, plus the values the rules drove:
 
 ```json
 {
-  "key": "1600_900_740_oak",
-  "partNumber": "TBL-1600-900-740-OAK",
-  "description": "Table 1600 × 900 × 740, oak top",
+  "properties": { "Part number": "TBL-1600-900-740-OAK", "Description": "Table 1600 × 900 × 740, oak top" },
   "derived": { "legs": 4 },
-  "bom": [
-    { "partNumber": "TOP-OAK-1600-900", "priceCode": "TOP-OAK", "description": "Oak top", "quantity": 1,
-      "material": "Oak", "areaM2": 1.44 },
-    { "partNumber": "LEG-740", "description": "Leg", "quantity": 4, "material": "Steel" }
+  "columns": ["Quantity", "Part number", "Description", "Material", "Price code", "Area m²"],
+  "rows": [
+    { "quantity": 1, "cells": { "Part number": "TOP-OAK-1600-900", "Description": "Oak top",
+      "Material": "Oak", "Price code": "TOP-OAK", "Area m²": 1.44 } },
+    { "quantity": 4, "cells": { "Part number": "LEG-710", "Description": "Leg", "Material": "Steel",
+      "Price code": "LEG" } }
   ]
 }
 ```
 
-BOM columns are CADrs's BOM properties (`get_bom` columns) in camelCase: Part number →
-`partNumber`, Description → `description`, Quantity → `quantity`, Material → `material`; any other
-property is exported the same way (Area m² → `areaM2`).
-
-The CPQ prices BOM rows by `priceCode` when a row has one, otherwise by `partNumber`, and can use
-quantities such as `areaM2` for formulas. `priceCode` lets many part numbers share one price, for
-example every oak top size priced per m² under `TOP-OAK`.
+`properties` are the product's own (its part number and description), `rows` its parts; a row with
+`"excluded": true` is left out. The CPQ reads cells by property label in camelCase: Part number →
+`partNumber`, Price code → `priceCode`, Area m² → `areaM2`. It prices a row by `priceCode` when it
+has one, otherwise by `partNumber`, so many part numbers can share one price, for example every oak
+top size priced per m² under `TOP-OAK`. Commercial rules (prices, delivery, discounts) are never in
+the package.
 
 ## Open
 
-- A list row's `id` is its CADrs row name and goes into file names, so it may hold only letters,
-  digits, `_` and `-`. Either CADrs row names follow that, or the export adds a separate `name`.
+- CADrs PR 29's `limits` and `rules` are written empty until PR 27 and the rules list are in.
+- Pre-built combinations, `step` and `bom.json` are on CADrs's work list (`docs/work/cpq.md`), not
+  written yet; `tools/make-sample-package.py` writes a sample folder in this shape meanwhile.
 - CADrs conditions compare with expressions (`2 * #width`); the CPQ evaluates only plain values.
-- CADrs's product package and pre-build commands are not in sloworks/cadrs yet (checked 2026-12-13):
-  once pushed, check their output against this page.

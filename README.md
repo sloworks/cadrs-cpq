@@ -3,9 +3,9 @@
 Configure, price, quote for products modelled in CADrs. A standalone PHP + MySQL app with a
 TypeScript/three.js customer page, made to run on an ordinary Linux web hotel.
 
-CADrs publishes each product as a package (see [docs/package-format.md](docs/package-format.md)):
-a manifest with options, limits and rules, plus a pre-built GLB model and BOM for every allowed
-combination. The CPQ shows the models, checks the rules, prices the BOM, and stores quote requests.
+CADrs publishes each product as a `.cadrs-product` package (**Publish product package…**; see
+[docs/package-format.md](docs/package-format.md)): its `product.json` with options, limits and
+rules, plus a pre-built GLB model and BOM for every allowed combination. The CPQ shows the models, checks the rules, prices the BOM, and stores quote requests.
 
 ## Layout
 
@@ -17,8 +17,8 @@ combination. The CPQ shows the models, checks the rules, prices the BOM, and sto
 | `public/` | Web root: `index.html`, `api.php`, `.htaccess`, built `assets/` |
 | `web/` | Customer page source (TypeScript, three.js), built with esbuild |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
-| `tools/make-sample-package.py` | Writes a sample table package until CADrs's pre-build command exists |
-| `tools/upload-package.php` | Uploads a package folder: manifest first, then only the missing files |
+| `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
+| `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 
 ## Run locally
 

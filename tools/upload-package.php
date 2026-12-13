@@ -2,17 +2,19 @@
 declare(strict_types=1);
 
 /**
- * Uploads a package folder to a CPQ server: the manifest first, then each file the
- * server still needs. Run it again after a break and it sends only what is missing.
+ * Uploads a product package to a CPQ server: CADrs's `.cadrs-product` file or a folder holding
+ * `product.json`. It adds the size and sha256 of every other file to the manifest, sends it,
+ * then sends each file the server still needs. Run it again after a break and it sends only
+ * what is missing.
  *
- *   php tools/upload-package.php <folder> <https://example.com> <admin token> [--publish]
+ *   php tools/upload-package.php <file.cadrs-product | folder> <https://example.com> <admin token> [--publish]
  */
 
 if ($argc < 4) {
-    fwrite(STDERR, "Usage: php tools/upload-package.php <folder> <base url> <admin token> [--publish]\n");
+    fwrite(STDERR, "Usage: php tools/upload-package.php <file.cadrs-product | folder> <base url> <admin token> [--publish]\n");
     exit(1);
 }
-[$_, $dir, $base, $token] = $argv;
+[$_, $source, $base, $token] = $argv;
 $publish = in_array('--publish', $argv, true);
 $base = rtrim($base, '/');
 
@@ -39,11 +41,9 @@ function request(string $method, string $url, string $token, string $body, strin
     return is_array($data) ? $data : [];
 }
 
-$manifest = file_get_contents("$dir/manifest.json");
-if ($manifest === false) {
-    fwrite(STDERR, "No manifest.json in $dir\n");
-    exit(1);
-}
+require __DIR__ . '/../src/bootstrap.php';
+$package = new Cpq\Infra\PackageSource($source);
+$manifest = $package->manifest();
 $start = request('POST', "$base/api/admin/packages", $token, $manifest, 'application/json');
 $product = $start['product'];
 $version = $start['version'];
@@ -51,11 +51,7 @@ $needed = $start['needed'];
 echo "$product $version: " . count($needed) . " files to send\n";
 
 foreach ($needed as $i => $path) {
-    $bytes = file_get_contents("$dir/$path");
-    if ($bytes === false) {
-        fwrite(STDERR, "Missing $dir/$path\n");
-        exit(1);
-    }
+    $bytes = $package->read($path);
     $url = "$base/api/admin/packages/" . rawurlencode($product) . '/' . rawurlencode($version) . '/files/' . implode('/', array_map('rawurlencode', explode('/', $path)));
     for ($try = 1; ; $try++) {
         try {

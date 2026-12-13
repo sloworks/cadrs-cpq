@@ -15,7 +15,7 @@ final class Configurator
 
     /**
      * @param array<string,mixed> $values values from the customer; missing inputs take their default
-     * @return array{values:array<string,mixed>,key:string,ok:bool,messages:list<string>}
+     * @return array{values:array<string,mixed>,key:?string,ok:bool,messages:list<string>}
      */
     public function check(array $values): array
     {
@@ -34,8 +34,8 @@ final class Configurator
             $messages = Rules::check($this->manifest->rules, $this->manifest->inputs, $clean);
         }
 
-        $key = self::key($this->manifest->keyInputs, $clean);
-        if ($messages === [] && $this->manifest->files !== [] && !in_array($key, $this->manifest->builtKeys(), true)) {
+        $key = $messages === [] ? $this->combination($clean) : null;
+        if ($messages === [] && $this->manifest->combinations !== [] && ($key === null || !in_array($key, $this->manifest->builtKeys(), true))) {
             $messages[] = 'This combination has no model yet.';
         }
 
@@ -43,21 +43,23 @@ final class Configurator
     }
 
     /**
-     * @param list<string> $keyInputs
+     * The pre-built combination with these values, or null.
+     *
      * @param array<string,mixed> $values
      */
-    public static function key(array $keyInputs, array $values): string
+    public function combination(array $values): ?string
     {
-        $parts = [];
-        foreach ($keyInputs as $id) {
-            $v = $values[$id];
-            $parts[] = match (true) {
-                is_bool($v) => $v ? '1' : '0',
-                is_float($v) || is_int($v) => self::number($v),
-                default => (string) $v,
-            };
+        foreach ($this->manifest->combinations as $c) {
+            foreach ($c['values'] as $id => $v) {
+                $mine = $values[$id] ?? null;
+                $same = is_bool($v) || is_string($v) ? $mine === $v : is_numeric($mine) && ValueLimits::same((float) $v, (float) $mine);
+                if (!$same) {
+                    continue 2;
+                }
+            }
+            return $c['key'];
         }
-        return implode('_', $parts);
+        return null;
     }
 
     public static function number(int|float $v): string

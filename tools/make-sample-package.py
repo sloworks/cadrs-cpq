@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Writes a sample table package in the format of docs/package-format.md.
+"""Writes a sample table package folder in the format of docs/package-format.md.
 
-Stands in for CADrs's pre-build command until it exists: plain boxes for the top,
-frame and legs, one GLB and one BOM JSON per allowed combination.
+Stands in for CADrs's Publish product package and pre-build until they write
+combinations: plain boxes for the top, frame and legs, a model.glb and bom.json per
+allowed combination. tools/upload-package.php adds the files list.
 
     python3 tools/make-sample-package.py samples/table-basic   [--small]
 
 --small builds only a few lengths and widths, for quick tests.
 """
-import hashlib
 import json
 import os
 import struct
@@ -121,15 +121,21 @@ def build(length, width, height, top):
         ("frame", STEEL, frame_boxes),
     ])
     area = round(length * width / 1e6, 4)
+    cols = ["Part number", "Description", "Material", "Price code", "Area m²"]
+
+    def row(qty, *cells):
+        return {"quantity": qty, "cells": {c: v for c, v in zip(cols, cells) if v is not None}}
+
+    # The shape of CADrs's get_bom, plus the values the rules drove.
     bom = {
-        "partNumber": f"TBL-{length}-{width}-{height}-{top.upper()}",
-        "description": f"Table {length} × {width} × {height}, {label.lower()} top",
+        "properties": {"Part number": f"TBL-{length}-{width}-{height}-{top.upper()}",
+                       "Description": f"Table {length} × {width} × {height}, {label.lower()} top"},
         "derived": {"legs": legs},
-        "bom": [
-            {"partNumber": f"TOP-{top.upper()}-{length}-{width}", "priceCode": f"TOP-{top.upper()}",
-             "description": f"{label} top", "quantity": 1, "material": label, "areaM2": area},
-            {"partNumber": f"LEG-{height - t}", "priceCode": "LEG", "description": "Leg", "quantity": legs, "material": "Steel"},
-            {"partNumber": f"FRAME-{length}-{width}", "priceCode": "FRAME", "description": "Frame", "quantity": 1, "material": "Steel"},
+        "columns": ["Quantity"] + cols,
+        "rows": [
+            row(1, f"TOP-{top.upper()}-{length}-{width}", f"{label} top", label, f"TOP-{top.upper()}", area),
+            row(legs, f"LEG-{height - t}", "Leg", "Steel", "LEG", None),
+            row(1, f"FRAME-{length}-{width}", "Frame", "Steel", "FRAME", None),
         ],
     }
     return model, bom
@@ -143,9 +149,8 @@ def main():
     lengths = [1200, 1800, 2200] if small else list(range(800, 2401, 100))
     widths = [800, 900] if small else list(range(600, 1201, 100))
     heights = [720, 740, 900]
-    os.makedirs(os.path.join(out, "combinations"), exist_ok=True)
-
-    files = []
+    combinations = []
+    size = 0
     for L in lengths:
         for W in widths:
             for H in heights:
@@ -154,27 +159,36 @@ def main():
                         continue  # the rule "Glass up to 1800"
                     key = f"{L}_{W}_{H}_{top}"
                     model, bom = build(L, W, H, top)
-                    for name, data in ((f"combinations/{key}.glb", model),
-                                       (f"combinations/{key}.json", json.dumps(bom, ensure_ascii=False, indent=1).encode())):
-                        with open(os.path.join(out, name), "wb") as f:
+                    folder = os.path.join(out, "combinations", key)
+                    os.makedirs(folder, exist_ok=True)
+                    for name, data in (("model.glb", model),
+                                       ("bom.json", json.dumps(bom, ensure_ascii=False, indent=1).encode())):
+                        with open(os.path.join(folder, name), "wb") as f:
                             f.write(data)
-                        files.append({"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+                        size += len(data)
+                    combinations.append({"key": key, "values": {"length": L, "width": W, "height": H, "top": top}})
 
     lmin, lmax = min(lengths), max(lengths)
     wmin, wmax = min(widths), max(widths)
-    manifest = {
-        "format": "cadrs-cpq-package",
-        "formatVersion": 0,
-        "product": {"id": "table-basic", "version": "sample.1" if not small else "sample-small.1",
-                    "name": {"en": "Table", "fi": "Pöytä"}, "cadrsDocument": "table.cadrs"},
+    product = {
+        "format": "cadrs-product",
+        "version": 1,
+        "name": "Table",
+        "label": {"en": "Table", "fi": "Pöytä"},
+        "generator": "make-sample-package.py",
+        "document": {"id": "sample-document", "name": "Tables"},
+        "studio": {"id": "table-basic", "name": "Table"},
         "inputs": [
-            {"id": "length", "label": {"en": "Length", "fi": "Pituus"}, "type": "value", "kind": "length", "default": 1800,
-             **({"allowed": lengths} if small else {"min": lmin, "max": lmax, "step": 100})},
-            {"id": "width", "label": {"en": "Width", "fi": "Leveys"}, "type": "value", "kind": "length", "default": 900,
-             **({"allowed": widths} if small else {"min": wmin, "max": wmax, "step": 100})},
-            {"id": "height", "label": {"en": "Height", "fi": "Korkeus"}, "type": "value", "kind": "length", "default": 740, "allowed": heights},
-            {"id": "top", "label": {"en": "Top", "fi": "Kansi"}, "type": "list", "default": "oak",
-             "rows": [{"id": k, "label": {"en": v[0], "fi": v[1]}} for k, v in TOPS.items()]},
+            {"id": "length", "name": "Length", "label": {"en": "Length", "fi": "Pituus"}, "type": "value", "unit": "mm",
+             "default": 1800, **({"limits": {"min": None, "max": None, "allowed": lengths}} if small
+                                 else {"limits": {"min": lmin, "max": lmax, "allowed": []}, "step": 100})},
+            {"id": "width", "name": "Width", "label": {"en": "Width", "fi": "Leveys"}, "type": "value", "unit": "mm",
+             "default": 900, **({"limits": {"min": None, "max": None, "allowed": widths}} if small
+                                else {"limits": {"min": wmin, "max": wmax, "allowed": []}, "step": 100})},
+            {"id": "height", "name": "Height", "label": {"en": "Height", "fi": "Korkeus"}, "type": "value", "unit": "mm",
+             "default": 740, "limits": {"min": None, "max": None, "allowed": heights}},
+            {"id": "top", "name": "Top", "label": {"en": "Top", "fi": "Kansi"}, "type": "list", "default": "oak",
+             "options": [{"id": k, "name": v[0], "label": {"en": v[0], "fi": v[1]}} for k, v in TOPS.items()]},
         ],
         "rules": [
             {"name": "Six legs", "when": {"input": "length", "op": ">", "value": 2000},
@@ -183,14 +197,11 @@ def main():
              "then": {"restrict": "length", "max": 1800},
              "message": {"en": "Glass tops are made up to 1800 mm.", "fi": "Lasikansia tehdään 1800 mm asti."}},
         ],
-        "bomColumns": ["partNumber", "description", "quantity", "material", "areaM2"],
-        "combinations": {"keyInputs": ["length", "width", "height", "top"], "count": len(files) // 2},
-        "files": files,
+        "combinations": combinations,
     }
-    with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
-    total = sum(x["size"] for x in files)
-    print(f"{len(files) // 2} combinations, {total / 1e6:.1f} MB in {out}")
+    with open(os.path.join(out, "product.json"), "w", encoding="utf-8") as f:
+        json.dump(product, f, ensure_ascii=False, indent=1)
+    print(f"{len(combinations)} combinations, {size / 1e6:.1f} MB in {out}")
 
 
 if __name__ == "__main__":

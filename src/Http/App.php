@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cpq\Http;
 
+use Cpq\Core\Bom;
 use Cpq\Core\Configurator;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
@@ -23,7 +24,7 @@ use Cpq\Infra\UploadError;
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
  *   POST /api/products/{id}/quotes                  {values, quantity, name, email, language} -> stored quote
  * Admin (Authorization: Bearer <admin token>):
- *   POST /api/admin/packages                        body = manifest.json -> {status, needed}
+ *   POST /api/admin/packages                        body = product.json with files -> {version, status, needed}
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
  *   PUT  /api/admin/products/{id}/labels            {target, language, text}
@@ -128,8 +129,7 @@ final class App
             'product' => ['id' => $m->id(), 'version' => $m->version(), 'name' => Labels::pick($m->product['name'] ?? null, $lang, $fallback) ?? $m->id()],
             'inputs' => $inputs,
             'rules' => $rules,
-            'keyInputs' => $m->keyInputs,
-            'builtKeys' => $m->builtKeys(),
+            'combinations' => array_values(array_filter($m->combinations, fn ($c) => in_array($c['key'], $m->builtKeys(), true))),
             'currency' => $this->priceList()['currency'] ?? null,
         ];
     }
@@ -141,15 +141,14 @@ final class App
         if (!$result['ok']) {
             return $result;
         }
-        $bomPath = "combinations/{$result['key']}.json";
         $bom = null;
-        $file = $this->packages->filePath($m->id(), $m->version(), $bomPath);
+        $file = $result['key'] === null ? null : $this->packages->filePath($m->id(), $m->version(), $m->bomPath($result['key']));
         if ($file !== null && is_file($file)) {
-            $bom = json_decode((string) file_get_contents($file), true, 64, JSON_THROW_ON_ERROR);
+            $bom = Bom::fromCadrs(json_decode((string) file_get_contents($file), true, 64, JSON_THROW_ON_ERROR));
         }
         $result['bom'] = $bom;
-        $result['modelUrl'] = isset($m->files["combinations/{$result['key']}.glb"])
-            ? "/api/products/{$m->id()}/files/{$m->version()}/combinations/{$result['key']}.glb" : null;
+        $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
+            ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
         $pl = $this->priceList();
         if ($pl !== null && $bom !== null) {
             $result['price'] = ['currency' => $pl['currency']] + $pl['pricing']->quote(
@@ -177,7 +176,7 @@ final class App
         $id = bin2hex(random_bytes(8));
         $this->db->prepare('INSERT INTO quotes (id, product_id, version, combination_key, values_json, quantity, customer_name, customer_email, language, price_list_id, price_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([
-                $id, $m->id(), $m->version(), $checked['key'], json_encode($checked['values'], JSON_THROW_ON_ERROR),
+                $id, $m->id(), $m->version(), $checked['key'] ?? '', json_encode($checked['values'], JSON_THROW_ON_ERROR),
                 max(1, (int) ($req['quantity'] ?? 1)), $name, $email, (string) ($req['language'] ?? 'en'),
                 (string) ($this->config['priceList'] ?? 'default'), json_encode($checked['price'], JSON_THROW_ON_ERROR), 'requested', Db::now(),
             ]);
