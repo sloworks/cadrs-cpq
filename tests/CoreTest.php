@@ -141,8 +141,16 @@ $b = Bom::fromCadrs(['rows' => [
 check(array_map(fn ($r) => [$r['priceCode'] ?? null, $r['areaM2'] ?? null], $b['bom']) === [
     ['TOP-OAK', 1.62], ['LEG', null], ['FRAME', null], ['FIX', null], [null, null],
 ], 'price code and area from part properties, then row cells, then none (part number prices it)');
-$b = Bom::fromCadrs(['rows' => [['quantity' => 1, 'cells' => ['Part number' => 'P-1', 'Price code' => 'OLD']]]]);
-check(!isset($b['bom'][0]['priceCode']), 'a plain "Price code" does not price: only "Price code for CPQ" does');
+$b = Bom::fromCadrs(['rows' => [
+    ['quantity' => 1, 'parts' => ['a'], 'cells' => ['Part number' => 'P-1']],
+    ['quantity' => 1, 'parts' => ['b'], 'cells' => ['Part number' => 'P-2']],
+    ['quantity' => 1, 'cells' => ['Part number' => 'P-3', 'Price code' => 'OLD-CELL']],
+], 'parts' => [
+    'a' => ['partNumber' => 'P-1', 'properties' => ['Price code' => 'OLD', 'Price code for CPQ' => 'NEW']],
+    'b' => ['partNumber' => 'P-2', 'properties' => ['Price code' => 'OLD', 'Price code for CPQ' => '']],
+]]);
+check(array_map(fn ($r) => $r['priceCode'] ?? null, $b['bom']) === ['NEW', 'OLD', 'OLD-CELL'],
+    'older packages\' "Price code" prices when "Price code for CPQ" is missing or empty');
 $bad = $manifest;
 $bad['files'][0]['path'] = '../etc/passwd';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'path traversal refused');
