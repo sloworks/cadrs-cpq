@@ -128,7 +128,7 @@ def build(length, width, height, top):
         return {"quantity": qty, "cells": dict(zip(cols, cells)), "parts": parts}
 
     # The shape of CADrs's get_bom, plus the values the rules drove and, per part id, the custom
-    # properties the pre-build copies: Price code and Area m² are part properties, not BOM columns.
+    # properties the pre-build copies: Price code for CPQ and Area m² are part properties, not BOM columns.
     bom = {
         "properties": {"Part number": f"TBL-{length}-{width}-{height}-{top.upper()}",
                        "Description": f"Table {length} × {width} × {height}, {label.lower()} top"},
@@ -141,11 +141,11 @@ def build(length, width, height, top):
         ],
         "parts": {
             "top": {"name": f"{label} top", "partNumber": f"TOP-{top.upper()}-{length}-{width}", "material": label,
-                    "properties": {"Price code": f"TOP-{top.upper()}", "Area m²": area}},
+                    "properties": {"Price code for CPQ": f"TOP-{top.upper()}", "Area m²": area}},
             **{pid: {"name": f"Leg {i + 1}", "partNumber": f"LEG-{height - t}", "material": "Steel",
-                     "properties": {"Price code": "LEG"}} for i, pid in enumerate(leg_ids)},
+                     "properties": {"Price code for CPQ": "LEG"}} for i, pid in enumerate(leg_ids)},
             "frame": {"name": "Frame", "partNumber": f"FRAME-{length}-{width}", "material": "Steel",
-                      "properties": {"Price code": "FRAME"}},
+                      "properties": {"Price code for CPQ": "FRAME"}},
         },
     }
     return model, bom

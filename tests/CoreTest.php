@@ -118,26 +118,28 @@ throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'newer product.
 
 // Bom: CADrs get_bom cells to pricing rows
 $b = Bom::fromCadrs(['properties' => ['Part number' => 'TBL-1'], 'rows' => [
-    ['quantity' => 4, 'cells' => ['Part number' => 'LEG-710', 'Price code' => 'LEG', 'Area m²' => 0.1]],
+    ['quantity' => 4, 'cells' => ['Part number' => 'LEG-710', 'Price code for CPQ' => 'LEG', 'Area m²' => 0.1]],
     ['quantity' => 1, 'excluded' => true, 'cells' => ['Part number' => 'X']],
 ]]);
 check($b['partNumber'] === 'TBL-1' && $b['bom'] === [['partNumber' => 'LEG-710', 'priceCode' => 'LEG', 'areaM2' => 0.1, 'quantity' => 4]], 'BOM cells by property label, excluded rows left out');
 $b = Bom::fromCadrs(['rows' => [
-    ['quantity' => 1, 'parts' => ['top'], 'cells' => ['Part number' => 'TOP-OAK-1800-900', 'Price code' => 'OLD']],
+    ['quantity' => 1, 'parts' => ['top'], 'cells' => ['Part number' => 'TOP-OAK-1800-900', 'Price code for CPQ' => 'OLD']],
     ['quantity' => 4, 'parts' => ['leg-1', 'leg-2'], 'cells' => ['Part number' => 'LEG-710']],
     ['quantity' => 1, 'cells' => ['Part number' => 'FRAME-1800']],
-    ['quantity' => 1, 'parts' => ['screw'], 'cells' => ['Part number' => 'SCREW', 'Price code' => 'FIX']],
+    ['quantity' => 1, 'parts' => ['screw'], 'cells' => ['Part number' => 'SCREW', 'Price code for CPQ' => 'FIX']],
     ['quantity' => 2, 'parts' => ['foot'], 'cells' => ['Part number' => 'FOOT']],
 ], 'parts' => [
-    'top' => ['partNumber' => 'TOP-OAK-1800-900', 'properties' => ['Price code' => 'TOP-OAK', 'Area m²' => ['value' => 1.62, 'unit' => 'm²']]],
-    'leg-1' => ['partNumber' => 'LEG-710', 'properties' => ['Price code' => '']],
-    'leg-2' => ['partNumber' => 'LEG-710', 'properties' => ['Price code' => 'LEG']],
-    'frame' => ['partNumber' => 'FRAME-1800', 'properties' => ['Price code' => 'FRAME']],
+    'top' => ['partNumber' => 'TOP-OAK-1800-900', 'properties' => ['Price code for CPQ' => 'TOP-OAK', 'Area m²' => ['value' => 1.62, 'unit' => 'm²']]],
+    'leg-1' => ['partNumber' => 'LEG-710', 'properties' => ['Price code for CPQ' => '']],
+    'leg-2' => ['partNumber' => 'LEG-710', 'properties' => ['Price code for CPQ' => 'LEG']],
+    'frame' => ['partNumber' => 'FRAME-1800', 'properties' => ['Price code for CPQ' => 'FRAME']],
     'screw' => ['partNumber' => 'SCREW'],
 ]]);
 check(array_map(fn ($r) => [$r['priceCode'] ?? null, $r['areaM2'] ?? null], $b['bom']) === [
     ['TOP-OAK', 1.62], ['LEG', null], ['FRAME', null], ['FIX', null], [null, null],
 ], 'price code and area from part properties, then row cells, then none (part number prices it)');
+$b = Bom::fromCadrs(['rows' => [['quantity' => 1, 'cells' => ['Part number' => 'P-1', 'Price code' => 'OLD']]]]);
+check(!isset($b['bom'][0]['priceCode']), 'a plain "Price code" does not price: only "Price code for CPQ" does');
 $bad = $manifest;
 $bad['files'][0]['path'] = '../etc/passwd';
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'path traversal refused');
