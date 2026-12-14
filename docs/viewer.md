@@ -17,6 +17,7 @@ CPQ's wrapper.
 | `source.ts` | Where files come from: ZIP in memory, a web folder, dropped files. A desktop shell supplies its own `PackageSource` |
 | `product.ts` | An opened package: configurations, model and BOM per configuration, drawings |
 | `core.ts` | three.js scene, cameras, parts, selection, hide/show/isolate, explode, view state |
+| `controls.ts` | Mouse, wheel, touchpad and touch navigation, as CADrs's 3D view |
 | `section.ts` | Up to three cutting planes with caps in each part's colour (stencil) |
 | `measure.ts` | Distance, edge length/radius/diameter, angle, minimum distance between parts |
 | `geometry.ts` | Pure maths: explode offsets, edge chains, circle fit |
@@ -42,8 +43,10 @@ hidden parts carry over where part ids match.
 
 ## What it opens
 
-The `.cadrs-product` ZIP, the same files as a folder (dropped, or on a server with
-`viewer.html?src=<url of product.json or of the .cadrs-product>`), and on its own a DXF drawing. PDF
+The `.cadrs-product` file, and on its own a DXF drawing: picked, dropped, or on a server with
+`viewer.html?src=<url of the .cadrs-product>`. The page offers only the single file (Markku,
+2026-12-14: two ways to open the same thing). For developers, the unzipped package still opens: a
+dropped folder, or `?src=<url of product.json>`. PDF
 sheets open from inside a package (Markku, 2026-12-13: no PNG or JPEG; PDF only as a package's
 sheet). `#view=<base64url JSON>` in the address opens a saved view. Nothing is uploaded.
 
@@ -66,6 +69,24 @@ GLB. CADrs writes none of them yet: they are on CADrs's `docs/work/cpq.md`.
 | combination, `bom.json` or manifest | `explode: [{parts, direction, distance, order}]` | Designed explode steps (else automatic from the centre) |
 | manifest | `namedViews: [{name, camera: {position, target, up, projection, height}, hidden, isolated, section: [{normal, offset, flip}], explode, configuration}]` | Views from the file |
 | manifest | `drawings: [{name, file, label}]` | Drawings list; a ZIP's `drawings/*.pdf` and `*.dxf` show up without it |
+
+## Navigation
+
+As CADrs's 3D view with its default (Onshape) mouse preset, in `controls.ts` (Markku, 2026-12-14):
+
+| Input | Does |
+|---|---|
+| Right-drag (or left-drag) | Rotates freely about the screen, 0.4° a pixel, no damping |
+| Alt+right-drag | Rotates without roll |
+| Middle-drag, Ctrl+right-drag | Pans; the point grabbed stays under the pointer |
+| Shift+middle-drag | Zooms |
+| Wheel | Zooms toward the cursor, 1.15× a notch |
+| Touchpad: two fingers, Shift+two fingers, pinch | Rotate, pan, zoom |
+| Touch: one finger, two fingers | Rotate; pan, pinch zoom and twist roll |
+
+A rotate turns about the point on the part under where it starts; started on the background, about
+the part at the middle of the view or nearest to it. `keepUp: true` (CADrs's "Keep the camera up")
+makes every rotate turn without roll. Left-drag rotating is the viewer's own: CADrs selects with it.
 
 ## Notes (markup and comments)
 
@@ -104,7 +125,7 @@ notes on a server later.
 ## Tests
 
 ```sh
-cd web && npm test                 # format, ZIP, explode, edge chains, DXF, notes file (node)
+cd web && npm test                 # format, ZIP, explode, edge chains, DXF, notes file, navigation (node)
 python3 tools/make-sample-package.py public/samples/table.cadrs-product --small
 python3 tools/make-sample-package.py public/samples/table --small
 php -S 127.0.0.1:8123 -t public &

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
 import type { ExplodeStep, ViewState, Vec3 } from './format';
 import { explodeOffsets } from './geometry';
 import { Section } from './section';
+import { CadControls } from './controls';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -74,6 +74,8 @@ export interface CoreOptions {
   /** A floor disc under the model, as on the product page. */
   ground?: boolean;
   background?: number;
+  /** Every rotate turns without roll (CADrs's "Keep the camera up"). */
+  keepUp?: boolean;
 }
 
 /**
@@ -89,7 +91,7 @@ export class ViewerCore extends EventTarget {
   readonly perspective = new THREE.PerspectiveCamera(35, 1, 0.001, 1000);
   readonly orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 1000);
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = this.perspective;
-  readonly controls: OrbitControls;
+  readonly controls: CadControls;
   /** Overlay lines and markers of tools; drawn on top. */
   readonly overlay = new THREE.Group();
   readonly section: Section;
@@ -139,10 +141,14 @@ export class ViewerCore extends EventTarget {
     this.overlay.renderOrder = 10_000;
     this.scene.add(this.overlay);
 
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.zoomToCursor = true;
-    this.controls.addEventListener('change', () => this.invalidate());
+    this.controls = new CadControls(this.camera, this.renderer.domElement, {
+      keepUp: opts.keepUp,
+      pickPoint: (x, y) => this.pick({ clientX: x, clientY: y })?.point ?? null,
+    });
+    this.controls.addEventListener('change', () => {
+      this.updateClipRange();
+      this.invalidate();
+    });
     this.perspective.position.set(2, 1.5, 2.4);
 
     this.section = new Section(this);
@@ -535,8 +541,10 @@ export class ViewerCore extends EventTarget {
   }
 
   private updateClipRange(): void {
-    const r = Math.max(this.modelBox.getBoundingSphere(new THREE.Sphere()).radius, 0.01);
-    const d = this.camera.position.distanceTo(this.controls.target);
+    const sphere = this.modelBox.getBoundingSphere(new THREE.Sphere());
+    const r = Math.max(sphere.radius, 0.01);
+    // From the model, not the target: turning about a part leaves the target off the model.
+    const d = this.modelBox.isEmpty() ? this.camera.position.distanceTo(this.controls.target) : this.camera.position.distanceTo(sphere.center);
     for (const c of [this.perspective, this.orthographic]) {
       c.near = Math.max(r / 1000, (d - r * 4) * 0.5, 1e-4);
       c.far = d + r * 10;

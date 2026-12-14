@@ -261,6 +261,70 @@ await check('a shared view link opens the same view', async () => {
   assert.equal(await page.locator('.cv-tree .cv-row.hidden').count(), 1);
 });
 
+// Navigation as CADrs's: the point a drag or the wheel starts on stays under the pointer.
+const underPointer = (x, y) => page.evaluate(([x, y]) => {
+  const core = window.cadrsViewer.core;
+  const hit = core.pick({ clientX: x, clientY: y });
+  return hit && hit.point.toArray();
+}, [x, y]);
+const onScreen = (w) => page.evaluate((w) => {
+  const core = window.cadrsViewer.core;
+  const r = core.renderer.domElement.getBoundingClientRect();
+  const v = core.controls.target.clone().fromArray(w).project(core.camera);
+  return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+}, w);
+const cameraNow = () => page.evaluate(() => window.cadrsViewer.core.getView().camera);
+const dragWith = async (button, from, by, mods = []) => {
+  for (const m of mods) await page.keyboard.down(m);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down({ button });
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 6 });
+  await page.mouse.up({ button });
+  for (const m of mods) await page.keyboard.up(m);
+};
+const near = (a, b, px = 2) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < px, `${JSON.stringify(a)} moved from ${JSON.stringify(b)}`);
+
+await check('navigation: right-drag turns about the point on the part under the pointer, without drift', async () => {
+  await page.locator('select.cv-std').selectOption('iso');
+  await page.waitForTimeout(600);
+  const c = await canvasCentre();
+  const from = { x: c.x + 30, y: c.y - 30 };
+  const w = await underPointer(from.x, from.y);
+  assert.ok(w, 'a part under the pointer');
+  const before = await cameraNow();
+  await dragWith('right', from, { x: 80, y: 40 });
+  near(await onScreen(w), from);
+  const after = await cameraNow();
+  assert.notDeepEqual(after.position, before.position);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await cameraNow(), after, 'no damping: the view stops with the mouse');
+  assert.equal(await page.locator('.cv-context, .cv-menu').count(), 0);
+});
+
+await check('navigation: Alt+right-drag turns without roll', async () => {
+  const c = await canvasCentre();
+  await dragWith('right', { x: c.x + 30, y: c.y - 30 }, { x: 60, y: 30 }, ['Alt']);
+  assert.deepEqual((await cameraNow()).up, [0, 1, 0]);
+});
+
+await check('navigation: middle-drag pans with the pointer, the wheel zooms about it', async () => {
+  const c = await canvasCentre();
+  const from = { x: c.x + 20, y: c.y - 20 };
+  const w = await underPointer(from.x, from.y);
+  await dragWith('middle', from, { x: 50, y: -25 });
+  near(await onScreen(w), { x: from.x + 50, y: from.y - 25 });
+  const at = { x: from.x + 50, y: from.y - 25 };
+  const d0 = (await cameraNow()).position;
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+  near(await onScreen(w), at);
+  const d1 = (await cameraNow()).position;
+  const dist = (p) => Math.hypot(p[0] - w[0], p[1] - w[1], p[2] - w[2]);
+  assert.ok(Math.abs(dist(d0) / dist(d1) - 1.15) < 0.01, 'one notch zooms 1.15x');
+  await shot('navigation');
+});
+
 await check('a DXF drawing opens on its own', async () => {
   await page.goto(`${base}/viewer.html`);
   const dxf = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '100', '21', '50', '31', '0',

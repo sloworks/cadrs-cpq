@@ -11,7 +11,6 @@ export class Viewer {
 
   constructor(host: HTMLElement) {
     this.app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true });
-    this.app.core.controls.maxPolarAngle = Math.PI / 2 - 0.05;
   }
 
   async show(url: string): Promise<void> {
