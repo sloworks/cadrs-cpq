@@ -8,7 +8,7 @@ RewriteRule ^api/ api.php [L,QSA]
 
 # The hotel serves .glb with no Content-Type unless told; api.php sets its own for package files.
 AddType model/gltf-binary .glb
-AddType text/javascript .js
+AddType text/javascript .js .mjs
 
 # Static pages and the three.js bundle; api.php gzips package files itself.
 <IfModule mod_deflate.c>
