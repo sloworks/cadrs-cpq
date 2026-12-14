@@ -13,7 +13,7 @@ export class Viewer {
   private cache = new Map<string, Promise<ArrayBuffer>>();
 
   constructor(host: HTMLElement) {
-    this.app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true });
+    this.app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true, lang: document.documentElement.lang });
   }
 
   async show(url: string): Promise<void> {

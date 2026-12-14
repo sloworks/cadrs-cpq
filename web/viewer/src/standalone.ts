@@ -4,6 +4,7 @@ import { isNotesFile } from './notes';
 import { Product } from './product';
 import { FileMapSource, sourceFromUrl, ZipSource, type PackageSource } from './source';
 import { button, h, viewFromHash, ViewerApp } from './ui';
+import { chooseLanguage, languageSwitch, setLanguage, t } from './i18n';
 
 /**
  * The standalone page: opens a `.cadrs-product` file by drag-and-drop, file picker or `?src=<url>`,
@@ -12,7 +13,7 @@ import { button, h, viewFromHash, ViewerApp } from './ui';
  */
 const root = document.getElementById('viewer')!;
 const params = new URLSearchParams(location.search);
-const lang = params.get('lang') ?? 'en';
+const lang = setLanguage(chooseLanguage());
 
 const app = new ViewerApp(root, {
   lang,
@@ -32,16 +33,17 @@ const app = new ViewerApp(root, {
 const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.dxf,.json', multiple: '', hidden: '' }) as HTMLInputElement;
 const message = h('p', 'cv-drop-msg');
 const drop = h('div', 'cv-drop',
-  h('h1', {}, 'CADrs viewer'),
-  h('p', {}, 'Drop a .cadrs-product file here, or a DXF drawing.'),
-  h('p', 'cv-muted', 'Got notes for it? Drop the .notes.json file with it.'),
-  button('Choose a file', 'Open a file from this computer', () => picker.click()),
-  h('p', 'cv-muted', 'The file is opened in your browser and is not uploaded anywhere.'),
+  h('h1', {}, t('app.title')),
+  h('p', {}, t('app.drop')),
+  h('p', 'cv-muted', t('app.dropNotes')),
+  button(t('app.choose'), t('app.chooseTip'), () => picker.click()),
+  h('p', 'cv-muted', t('app.local')),
   message,
 );
 root.append(drop, picker);
 const toolbar = root.querySelector('.cv-toolbar')!;
-toolbar.prepend(button('Open…', 'Open another file', () => picker.click()));
+toolbar.prepend(button(t('app.open'), t('app.openTip'), () => picker.click()));
+toolbar.append(languageSwitch());
 
 function showError(e: unknown): void {
   drop.hidden = false;
@@ -52,7 +54,7 @@ function showError(e: unknown): void {
 async function openSource(src: PackageSource): Promise<void> {
   message.textContent = '';
   const product = await Product.open(src, lang);
-  document.title = `${product.name} · CADrs viewer`;
+  document.title = `${product.name} · ${t('app.title')}`;
   drop.hidden = true;
   await app.open(product, params.get('configuration') ?? undefined, viewFromHash(location.hash) ?? undefined);
 }
@@ -81,7 +83,7 @@ async function openFiles(files: File[]): Promise<void> {
       app.notes!.showError(e);
     }
   }
-  if (notes.length && !app.product) message.textContent = 'Notes read. Now open the model they belong to.';
+  if (notes.length && !app.product) message.textContent = t('app.notesRead');
 }
 
 picker.addEventListener('change', () => {

@@ -6,6 +6,7 @@ import type { ExplodeStep, ViewState, Vec3 } from './format';
 import { DIMETRIC_BACK, explodeOffsets, frameBox } from './geometry';
 import { Section } from './section';
 import { CadControls } from './controls';
+import { t } from './i18n';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -256,7 +257,7 @@ export class ViewerCore extends EventTarget {
       const n = (used.get(base) ?? 0) + 1;
       used.set(base, n);
       const id = n === 1 ? base : `${base}#${n}`;
-      const node: TreeNode = { id, name: String(o.userData.name ?? o.name ?? '') || 'Part', children: [] };
+      const node: TreeNode = { id, name: String(o.userData.name ?? o.name ?? '') || t('part'), children: [] };
       if (!top) {
         const { meshes, lines } = own(o);
         if (meshes.length) {

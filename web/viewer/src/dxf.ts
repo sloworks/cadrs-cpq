@@ -1,4 +1,5 @@
 import DxfParser, { type IDxf, type IEntity, type IPoint } from 'dxf-parser';
+import { t } from './i18n';
 
 /**
  * A DXF drawing as SVG, for the drawing view: lines, polylines with bulges, circles, arcs,
@@ -10,13 +11,13 @@ export function dxfToSvg(text: string): string {
   try {
     dxf = new DxfParser().parseSync(text);
   } catch (e) {
-    throw new Error(`The DXF file could not be read: ${(e as Error).message}`);
+    throw new Error(t('dxf.unreadable', { error: (e as Error).message }));
   }
-  if (!dxf) throw new Error('The DXF file is empty.');
+  if (!dxf) throw new Error(t('dxf.empty'));
   const r = new Renderer(dxf);
   const body = dxf.entities.filter((e) => !e.inPaperSpace).map((e) => r.entity(e, IDENTITY, 0)).join('');
   const b = r.bounds;
-  if (!Number.isFinite(b.minX)) throw new Error('The DXF file has nothing to draw.');
+  if (!Number.isFinite(b.minX)) throw new Error(t('dxf.nothing'));
   const w = b.maxX - b.minX, h = b.maxY - b.minY;
   const pad = Math.max(w, h) * 0.02 || 1;
   // y up in DXF: the root group flips it, so the view box runs over -y.

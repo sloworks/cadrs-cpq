@@ -6,6 +6,7 @@ import {
 } from './notes';
 import type { Tool } from './core';
 import { button, h, type ViewerApp } from './ui';
+import { t } from './i18n';
 
 /**
  * Markup and comments: pins on parts, points and sheets; arrows, text and freehand marks drawn on a
@@ -99,7 +100,7 @@ export class Notes extends EventTarget {
       if (this.shown?.view && this.shown !== this.draft?.note) this.show(null);
     });
 
-    this.author = h('input', { placeholder: 'Your name', 'aria-label': 'Your name', class: 'cv-author' }) as HTMLInputElement;
+    this.author = h('input', { placeholder: t('n.yourName'), 'aria-label': t('n.yourName'), class: 'cv-author' }) as HTMLInputElement;
     this.author.value = platform.load('author') ?? '';
     this.author.addEventListener('change', () => platform.save('author', this.author.value.trim()));
 
@@ -112,18 +113,18 @@ export class Notes extends EventTarget {
 
     const tools = h('div', 'cv-buttons cv-note-tools');
     const toolList: [ToolName, string, string][] = [
-      ['pin', 'Pin', 'Click a part or a point on a sheet to pin a comment'],
-      ['arrow', 'Arrow', 'Drag to draw an arrow'],
-      ['text', 'Text', 'Click to write text on the view'],
-      ['pen', 'Pen', 'Draw freehand'],
+      ['pin', t('n.pin'), t('n.pinTip')],
+      ['arrow', t('n.arrow'), t('n.arrowTip')],
+      ['text', t('n.text'), t('n.textTip')],
+      ['pen', t('n.pen'), t('n.penTip')],
     ];
     for (const [name, label, title] of toolList) {
       const b = button(label, title, () => this.setTool(this.tool === name ? null : name));
       this.toolButtons.set(name, b);
       tools.append(b);
     }
-    const colors = h('select', { 'aria-label': 'Colour', title: 'Colour of new marks' }) as HTMLSelectElement;
-    colors.append(...(Object.keys(COLORS) as MarkColor[]).map((c) => h('option', { value: c }, c[0].toUpperCase() + c.slice(1))));
+    const colors = h('select', { 'aria-label': t('n.colour'), title: t('n.colourTip') }) as HTMLSelectElement;
+    colors.append(...(Object.keys(COLORS) as MarkColor[]).map((c) => h('option', { value: c }, t(`colour.${c}`))));
     colors.addEventListener('change', () => (this.color = colors.value as MarkColor));
     tools.append(colors);
 
@@ -131,7 +132,7 @@ export class Notes extends EventTarget {
     this.draftEl.hidden = true;
     this.listEl = h('ol', 'cv-note-list');
     this.statusEl = h('p', 'cv-muted cv-notes-status');
-    const resolved = h('label', 'cv-check', h('input', { type: 'checkbox', checked: '' }), ' Show resolved');
+    const resolved = h('label', 'cv-check', h('input', { type: 'checkbox', checked: '' }), ` ${t('n.showResolved')}`);
     resolved.querySelector('input')!.addEventListener('change', (e) => {
       this.showResolved = (e.target as HTMLInputElement).checked;
       this.refresh();
@@ -142,8 +143,8 @@ export class Notes extends EventTarget {
       this.draftEl,
       this.listEl,
       h('div', 'cv-buttons',
-        button('Save notes', 'Download the notes file to keep or send with the model', () => this.save()),
-        button('Open notes', 'Open a notes file made for this model', () => this.picker.click()),
+        button(t('n.save'), t('n.saveTip'), () => this.save()),
+        button(t('n.open'), t('n.openTip'), () => this.picker.click()),
         resolved),
       this.statusEl,
       this.picker,
@@ -178,7 +179,7 @@ export class Notes extends EventTarget {
     try {
       raw = JSON.parse(text);
     } catch {
-      throw new NotesError(`${name} is not a notes file (not JSON).`);
+      throw new NotesError(t('n.notJson', { name }));
     }
     this.load(checkNotes(raw));
     this.panel.closest('details')?.setAttribute('open', '');
@@ -192,7 +193,7 @@ export class Notes extends EventTarget {
       return;
     }
     if (file.product.id && file.product.id !== p.id) {
-      throw new NotesError(`These notes are for “${file.product.name}”, not “${p.name}”.`);
+      throw new NotesError(t('n.otherProduct', { theirs: file.product.name, ours: p.name }));
     }
     const before = JSON.stringify(this.notes);
     const had = this.notes.length > 0;
@@ -201,7 +202,7 @@ export class Notes extends EventTarget {
     if (!had) this.unsaved = false;
     else if (JSON.stringify(this.notes) !== before) this.unsaved = true;
     this.changed();
-    this.setStatus(`Opened ${file.notes.length} note${file.notes.length === 1 ? '' : 's'}.`);
+    this.setStatus(file.notes.length === 1 ? t('n.openedOne') : t('n.opened', { n: file.notes.length }));
   }
 
   /** Called by the app once a package is open. */
@@ -300,14 +301,14 @@ export class Notes extends EventTarget {
     this.draft = { note, sheet };
     this.show(null);
     if (!sheet) app.core.controls.enabled = false;
-    const text = h('textarea', { placeholder: 'Comment', rows: '3', 'aria-label': 'Comment' }) as HTMLTextAreaElement;
+    const text = h('textarea', { placeholder: t('n.comment'), rows: '3', 'aria-label': t('n.comment') }) as HTMLTextAreaElement;
     this.draftEl.replaceChildren(
-      h('div', 'cv-note-head', `New note #${note.number}`, h('span', 'cv-muted', sheet ? ` on sheet ${note.sheet!.page}` : ' on this view')),
+      h('div', 'cv-note-head', t('n.new', { n: note.number }), h('span', 'cv-muted', ` ${sheet ? t('n.onSheet', { page: note.sheet!.page }) : t('n.onView')}`)),
       text,
       h('div', 'cv-buttons',
-        button('Add note', 'Save this note', () => this.finishDraft(text.value)),
-        button('Cancel', 'Drop this note', () => this.cancelDraft())),
-      h('p', 'cv-muted', sheet ? 'Draw on the sheet with the tools above.' : 'The view stays still while you draw; add or cancel to move it again.'),
+        button(t('n.add'), t('n.addTip'), () => this.finishDraft(text.value)),
+        button(t('n.cancel'), t('n.cancelTip'), () => this.cancelDraft())),
+      h('p', 'cv-muted', sheet ? t('n.drawSheet') : t('n.drawView')),
     );
     this.draftEl.hidden = false;
     this.drawMarks();
@@ -319,7 +320,7 @@ export class Notes extends EventTarget {
     this.commitText();
     d.note.text = text.trim();
     if (!d.note.text && !d.note.marks?.length && !d.note.point && !d.note.sheet?.point) {
-      this.setStatus('Write a comment or draw something first.', true);
+      this.setStatus(t('n.empty'), true);
       return;
     }
     if (!d.note.marks?.length) delete d.note.marks;
@@ -428,7 +429,7 @@ export class Notes extends EventTarget {
     this.commitText();
     // The layer's own pixels are the svg's user units on both surfaces.
     const [x, y] = s.toSvg(p);
-    const box = h('input', { class: 'cv-note-text', placeholder: 'Text', 'aria-label': 'Text on the view' }) as HTMLInputElement;
+    const box = h('input', { class: 'cv-note-text', placeholder: t('n.text'), 'aria-label': t('n.textOnView') }) as HTMLInputElement;
     box.style.left = `${x}px`;
     box.style.top = `${y}px`;
     box.style.color = COLORS[this.color];
@@ -542,7 +543,7 @@ export class Notes extends EventTarget {
   private pinEl(n: Note): HTMLElement {
     let pin = this.pins.get(n);
     if (!pin) {
-      pin = h('button', { type: 'button', title: n.text || `Note ${n.number}` }, String(n.number));
+      pin = h('button', { type: 'button', title: n.text || t('n.note', { n: n.number }) }, String(n.number));
       if (n !== this.draft?.note) pin.addEventListener('click', () => this.open(n));
       pin.addEventListener('pointerdown', (e) => e.stopPropagation());
       this.pins.set(n, pin);
@@ -644,19 +645,19 @@ export class Notes extends EventTarget {
     this.listEl.replaceChildren(...notes.map((n) => {
       const state = this.state(n);
       const where = n.sheet
-        ? `${p?.drawings().find((d) => d.file === n.sheet!.drawing)?.name ?? n.sheet.drawing}, sheet ${n.sheet.page}`
+        ? t('n.where', { drawing: p?.drawings().find((d) => d.file === n.sheet!.drawing)?.name ?? n.sheet.drawing, page: n.sheet.page })
         : (p && p.configurations.length > 1 ? config(n.configuration) : '');
       const head = h('div', 'cv-note-head',
-        h('b', {}, `#${n.number}`), ` ${n.author ?? 'Anonymous'}`,
+        h('b', {}, `#${n.number}`), ` ${n.author ?? t('n.anonymous')}`,
         h('span', 'cv-muted', ` · ${shortDate(n.created)}`),
-        ...(state === 'outdated' ? [h('span', 'cv-tag outdated', 'outdated')] : []),
-        ...(n.resolved ? [h('span', 'cv-tag', 'resolved')] : []));
+        ...(state === 'outdated' ? [h('span', 'cv-tag outdated', t('n.outdated'))] : []),
+        ...(n.resolved ? [h('span', 'cv-tag', t('n.resolved'))] : []));
       const li = h('li', { 'data-id': n.id, class: `cv-note ${state}${n.resolved ? ' resolved' : ''}${n === this.shown ? ' shown' : ''}` }, head);
       if (where) li.append(h('div', 'cv-muted cv-note-where', where));
-      if (n.part) li.append(h('div', 'cv-muted cv-note-where', `Part: ${this.app.bom?.parts[n.part]?.name ?? this.app.core.parts.get(n.part)?.name ?? n.part}`));
+      if (n.part) li.append(h('div', 'cv-muted cv-note-where', t('n.part', { name: this.app.bom?.parts[n.part]?.name ?? this.app.core.parts.get(n.part)?.name ?? n.part })));
       if (n.text) li.append(h('p', 'cv-note-body', n.text));
-      for (const r of n.replies ?? []) li.append(h('p', 'cv-note-reply', h('b', {}, r.author ?? 'Anonymous'), h('span', 'cv-muted', ` · ${shortDate(r.created)}`), h('br'), r.text));
-      const reply = h('input', { placeholder: 'Reply', 'aria-label': 'Reply' }) as HTMLInputElement;
+      for (const r of n.replies ?? []) li.append(h('p', 'cv-note-reply', h('b', {}, r.author ?? t('n.anonymous')), h('span', 'cv-muted', ` · ${shortDate(r.created)}`), h('br'), r.text));
+      const reply = h('input', { placeholder: t('n.reply'), 'aria-label': t('n.reply') }) as HTMLInputElement;
       reply.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (e.key !== 'Enter' || !reply.value.trim()) return;
@@ -664,13 +665,13 @@ export class Notes extends EventTarget {
         this.touch(n);
       });
       li.append(h('div', 'cv-buttons',
-        button('Show', 'Go to the view or sheet of this note', () => this.open(n)),
-        button(n.resolved ? 'Reopen' : 'Resolve', n.resolved ? 'Mark as open again' : 'Mark as done', () => {
+        button(t('n.show'), t('n.showTip'), () => this.open(n)),
+        button(n.resolved ? t('n.reopen') : t('n.resolve'), n.resolved ? t('n.reopenTip') : t('n.resolveTip'), () => {
           if (n.resolved) delete n.resolved;
           else n.resolved = true;
           this.touch(n);
         }),
-        button('Delete', 'Delete this note', () => {
+        button(t('n.delete'), t('n.deleteTip'), () => {
           this.notes = this.notes.filter((x) => x !== n);
           if (this.shown === n) this.show(null);
           this.unsaved = true;
@@ -680,7 +681,7 @@ export class Notes extends EventTarget {
       head.addEventListener('click', () => this.open(n));
       return li;
     }));
-    if (!notes.length) this.listEl.append(h('li', 'cv-muted', this.notes.length ? 'Every note is resolved.' : 'No notes yet. Pick a tool to add one.'));
+    if (!notes.length) this.listEl.append(h('li', 'cv-muted', this.notes.length ? t('n.allResolved') : t('n.none')));
     const count = `${this.notes.length} note${this.notes.length === 1 ? '' : 's'}`;
     if (!this.statusEl.classList.contains('error')) this.statusEl.textContent = this.unsaved ? `${count} · not saved to a notes file yet` : count;
     this.placePins();

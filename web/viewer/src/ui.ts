@@ -5,6 +5,7 @@ import type { Notes } from './markup';
 import { Measure, type MeasureMode } from './measure';
 import { browserPlatform, type Platform } from './platform';
 import type { Product } from './product';
+import { columnName, setLanguage, t } from './i18n';
 
 /** Which parts of the interface a host shows. */
 export interface Panels {
@@ -100,6 +101,7 @@ export class ViewerApp {
   private seq = 0;
 
   constructor(host: HTMLElement, private opts: AppOptions = {}) {
+    setLanguage(opts.lang);
     this.panels = { ...ALL_PANELS, ...opts.panels };
     if (!opts.drawings) this.panels.drawings = false;
     if (!opts.notes) this.panels.notes = false;
@@ -110,7 +112,7 @@ export class ViewerApp {
     this.stage = h('div', 'cv-stage');
     this.right = h('aside', 'cv-right');
     this.bottom = h('section', 'cv-bottom');
-    this.busy = h('div', 'cv-busy', 'Loading…');
+    this.busy = h('div', 'cv-busy', t('busy'));
     this.busy.hidden = true;
     const middle = h('div', 'cv-middle', this.stage, this.bottom);
     this.el.append(this.toolbar, h('div', 'cv-body', this.side, middle, this.right));
@@ -120,7 +122,7 @@ export class ViewerApp {
     this.stage.append(this.busy);
     this.measure = new Measure(this.core, () => this.renderMeasure());
     this.configSelect = h('select', 'cv-config') as HTMLSelectElement;
-    this.configSelect.title = 'Configuration';
+    this.configSelect.title = t('configuration');
     this.configSelect.hidden = true;
     this.configSelect.addEventListener('change', () => this.showConfiguration(this.configSelect.value));
 
@@ -174,39 +176,39 @@ export class ViewerApp {
   private buildToolbar(): void {
     const c = this.core;
     const views = h('select', 'cv-std') as HTMLSelectElement;
-    views.title = 'Standard view';
-    views.append(h('option', { value: '' }, 'View'), ...(['front', 'back', 'top', 'bottom', 'left', 'right', 'iso', 'dimetric'] as StandardView[])
-      .map((v) => h('option', { value: v }, v[0].toUpperCase() + v.slice(1))));
+    views.title = t('stdView');
+    views.append(h('option', { value: '' }, t('view')), ...(['front', 'back', 'top', 'bottom', 'left', 'right', 'iso', 'dimetric'] as StandardView[])
+      .map((v) => h('option', { value: v }, t(`std.${v}`))));
     views.addEventListener('change', () => {
       if (views.value) c.setStandardView(views.value as StandardView);
       views.value = '';
     });
-    const proj = button('Perspective', 'Switch between perspective and orthographic', () => {
+    const proj = button(t('perspective'), t('perspectiveTip'), () => {
       c.setProjection(c.projection === 'perspective' ? 'orthographic' : 'perspective');
-      proj.textContent = c.projection === 'perspective' ? 'Perspective' : 'Orthographic';
+      proj.textContent = c.projection === 'perspective' ? t('perspective') : t('orthographic');
     });
     this.toolbar.append(
       h('span', 'cv-title'),
       this.configSelect,
-      button('Fit', 'Fit all (F)', () => c.fit()),
-      button('Fit selection', 'Fit the selected parts', () => c.fitSelection()),
+      button(t('fit'), t('fitTip'), () => c.fit()),
+      button(t('fitSelection'), t('fitSelectionTip'), () => c.fitSelection()),
       views, proj,
     );
     if (this.panels.visibility) {
       this.toolbar.append(
-        button('Hide', 'Hide the selected parts (H)', () => c.setHidden([...c.selection], true)),
-        button('Isolate', 'Show only the selected parts (I)', () => c.isolate(c.isolated ? null : [...c.selection])),
-        button('Show all', 'Show every part (Shift+H)', () => c.showAll()),
-        button('Swap hidden', 'Show hidden parts and hide the shown ones', () => c.swapHidden()),
+        button(t('hide'), t('hideTip'), () => c.setHidden([...c.selection], true)),
+        button(t('isolate'), t('isolateTip'), () => c.isolate(c.isolated ? null : [...c.selection])),
+        button(t('showAll'), t('showAllTip'), () => c.showAll()),
+        button(t('swapHidden'), t('swapHiddenTip'), () => c.swapHidden()),
       );
     }
     if (this.panels.explode) {
-      const ex = button('Explode', 'Pull the parts apart', () => c.setExplode(c.explode > 0.5 ? 0 : 1, true, true));
-      c.on('explode', () => (ex.textContent = c.explode > 0.5 ? 'Assemble' : 'Explode'));
+      const ex = button(t('explode'), t('explodeTip'), () => c.setExplode(c.explode > 0.5 ? 0 : 1, true, true));
+      c.on('explode', () => (ex.textContent = c.explode > 0.5 ? t('assemble') : t('explode')));
       this.toolbar.append(ex);
     }
     if (this.panels.snapshot) {
-      this.toolbar.append(button('Snapshot', 'Save the view as a PNG picture', async () => {
+      this.toolbar.append(button(t('snapshot'), t('snapshotTip'), async () => {
         const blob = await (await fetch(c.snapshot())).blob();
         this.platform.saveFile(`${this.product?.name ?? 'model'}.png`, blob);
       }));
@@ -261,15 +263,15 @@ export class ViewerApp {
 
   private buildPanels(): void {
     const p = this.panels;
-    if (p.tree) this.section(this.side, 'tree', 'Model');
-    if (p.views) this.section(this.side, 'views', 'Views');
-    if (p.drawings) this.section(this.side, 'drawings', 'Drawings');
-    if (p.properties) this.section(this.right, 'properties', 'Properties');
-    if (p.notes) this.notes = this.opts.notes!(this, this.section(this.right, 'notes', 'Notes', false), this.platform);
-    if (p.section) this.buildSectionPanel(this.section(this.right, 'section', 'Section', false));
-    if (p.explode && p.explodeSlider) this.buildExplodePanel(this.section(this.right, 'explode', 'Exploded view', false));
-    if (p.measure) this.buildMeasurePanel(this.section(this.right, 'measure', 'Measure', false));
-    if (p.bom) this.section(this.bottom, 'bom', 'Bill of materials');
+    if (p.tree) this.section(this.side, 'tree', t('panel.tree'));
+    if (p.views) this.section(this.side, 'views', t('panel.views'));
+    if (p.drawings) this.section(this.side, 'drawings', t('panel.drawings'));
+    if (p.properties) this.section(this.right, 'properties', t('panel.properties'));
+    if (p.notes) this.notes = this.opts.notes!(this, this.section(this.right, 'notes', t('panel.notes'), false), this.platform);
+    if (p.section) this.buildSectionPanel(this.section(this.right, 'section', t('panel.section'), false));
+    if (p.explode && p.explodeSlider) this.buildExplodePanel(this.section(this.right, 'explode', t('panel.explode'), false));
+    if (p.measure) this.buildMeasurePanel(this.section(this.right, 'measure', t('panel.measure'), false));
+    if (p.bom) this.section(this.bottom, 'bom', t('panel.bom'));
     this.side.hidden = !this.side.children.length;
     this.right.hidden = !this.right.children.length;
     this.bottom.hidden = !this.bottom.children.length;
@@ -284,7 +286,7 @@ export class ViewerApp {
     const add = (node: TreeNode, into: HTMLElement, depth: number) => {
       const ids = partIds(node);
       if (!ids.length) return;
-      const eye = button('', 'Hide or show', (e) => {
+      const eye = button('', t('hideOrShow'), (e) => {
         e.stopPropagation();
         const shown = ids.some((id) => !this.core.hidden.has(id));
         this.core.setHidden(ids, shown);
@@ -339,7 +341,7 @@ export class ViewerApp {
     if (!body || !this.bom) return;
     const bom = this.bom;
     this.bomRows = [];
-    const head = h('tr', {}, ...bom.columns.map((c) => h('th', {}, c)));
+    const head = h('tr', {}, ...bom.columns.map((c) => h('th', {}, columnName(c))));
     const rows = bom.rows.map((line) => {
       const tr = h('tr', {}, ...bom.columns.map((c) => {
         const v = line.cells[c];
@@ -353,8 +355,8 @@ export class ViewerApp {
       this.bomRows.push({ line, tr, parts });
       return tr;
     });
-    const props = Object.entries(bom.properties).map(([k, v]) => h('span', 'cv-prop', h('b', {}, `${k}: `), String(v)));
-    const csv = button('Export CSV', 'Save the bill of materials as CSV', () => {
+    const props = Object.entries(bom.properties).map(([k, v]) => h('span', 'cv-prop', h('b', {}, `${columnName(k)}: `), String(v)));
+    const csv = button(t('exportCsv'), t('exportCsvTip'), () => {
       const name = `${this.product?.name ?? 'bom'} ${this.configSelect.selectedOptions[0]?.textContent ?? ''}`.trim();
       this.platform.saveFile(`${name}.csv`, new Blob(['﻿' + bomCsv(bom)], { type: 'text/csv' }));
     });
@@ -395,33 +397,33 @@ export class ViewerApp {
     const size = box.isEmpty() ? null : box.getSize(new THREE.Vector3()).multiplyScalar(this.core.units.scale);
     const sizeText = size ? `${formatNumber(size.x, 1)} × ${formatNumber(size.y, 1)} × ${formatNumber(size.z, 1)} ${this.core.units.name}` : undefined;
     if (!ids.length) {
-      body.replaceChildren(h('p', 'cv-muted', 'Select a part in the model, the tree or the bill of materials.'));
+      body.replaceChildren(h('p', 'cv-muted', t('selectPart')));
       return;
     }
     if (ids.length === 1) {
       const part = this.core.parts.get(ids[0])!;
       const info = this.info(part.id);
       const cells = info.cells ?? {};
-      row('Name', info.name ?? part.name);
-      row('Part number', info.partNumber ?? (cells['Part number'] as string));
-      row('Material', info.material ?? (cells.Material as string));
-      row('Mass', info.mass !== undefined ? `${formatNumber(info.mass, 3)} kg` : cells['Mass (kg)'] !== undefined ? `${cells['Mass (kg)']} kg` : undefined);
-      row('Volume', info.volume !== undefined ? `${formatNumber(info.volume / 1000, 2)} cm³` : undefined);
-      row('Size', sizeText);
+      row(columnName('Name'), info.name ?? part.name);
+      row(columnName('Part number'), info.partNumber ?? (cells['Part number'] as string));
+      row(columnName('Material'), info.material ?? (cells.Material as string));
+      row(t('prop.mass'), info.mass !== undefined ? `${formatNumber(info.mass, 3)} kg` : cells['Mass (kg)'] !== undefined ? `${cells['Mass (kg)']} kg` : undefined);
+      row(t('prop.volume'), info.volume !== undefined ? `${formatNumber(info.volume / 1000, 2)} cm³` : undefined);
+      row(t('prop.size'), sizeText);
       for (const [k, v] of Object.entries(info.properties ?? {})) {
-        row(k, typeof v === 'object' ? `${v.value}${v.unit ? ` ${v.unit}` : ''}` : v);
+        row(columnName(k), typeof v === 'object' ? `${v.value}${v.unit ? ` ${v.unit}` : ''}` : v);
       }
       if (!info.properties) {
-        for (const [k, v] of Object.entries(cells)) if (!['Name', 'Part number', 'Material', 'Mass (kg)', 'Quantity'].includes(k)) row(k, v as string);
+        for (const [k, v] of Object.entries(cells)) if (!['Name', 'Part number', 'Material', 'Mass (kg)', 'Quantity'].includes(k)) row(columnName(k), v as string);
       }
-      row('Id', part.id);
+      row(t('prop.id'), part.id);
     } else {
-      row('Selected', `${ids.length} parts`);
+      row(t('prop.selected'), t('prop.parts', { n: ids.length }));
       const masses = ids.map((id) => this.info(id).mass);
-      if (masses.every((m) => m !== undefined)) row('Total mass', `${formatNumber(masses.reduce((a, b) => a! + b!, 0)!, 3)} kg`);
+      if (masses.every((m) => m !== undefined)) row(t('prop.totalMass'), `${formatNumber(masses.reduce((a, b) => a! + b!, 0)!, 3)} kg`);
       const mats = new Set(ids.map((id) => this.info(id).material ?? this.info(id).cells?.Material));
-      if (mats.size === 1 && [...mats][0]) row('Material', String([...mats][0]));
-      row('Overall size', sizeText);
+      if (mats.size === 1 && [...mats][0]) row(columnName('Material'), String([...mats][0]));
+      row(t('prop.overallSize'), sizeText);
     }
     body.replaceChildren(dl);
   }
@@ -431,7 +433,7 @@ export class ViewerApp {
   private buildSectionPanel(body: HTMLElement): void {
     const s = this.core.section;
     const list = h('div', 'cv-cuts');
-    const face = button('Face', 'Click a face to cut parallel to it', () => {
+    const face = button(t('cut.face'), t('cut.faceTip'), () => {
       this.core.setTool({
         click: (hit) => {
           if (!hit) return;
@@ -443,8 +445,8 @@ export class ViewerApp {
       });
     });
     body.append(h('div', 'cv-buttons',
-      button('X', 'Cut across X', () => s.add('x')), button('Y', 'Cut across Y', () => s.add('y')),
-      button('Z', 'Cut across Z', () => s.add('z')), face, button('Clear', 'Remove every cut', () => s.clear())), list);
+      button('X', t('cut.across', { axis: 'X' }), () => s.add('x')), button('Y', t('cut.across', { axis: 'Y' }), () => s.add('y')),
+      button('Z', t('cut.across', { axis: 'Z' }), () => s.add('z')), face, button(t('clear'), t('cut.clearTip'), () => s.clear())), list);
   }
 
   private renderSection(): void {
@@ -461,10 +463,10 @@ export class ViewerApp {
       const slider = h('input', { type: 'range', min: String(lo), max: String(hi), step: String((hi - lo) / 500), value: String(c.offset) }) as HTMLInputElement;
       slider.addEventListener('input', () => s.update(i, { offset: +slider.value }));
       const n = c.normal;
-      const name = Math.abs(n.x) > 0.999 ? 'X' : Math.abs(n.y) > 0.999 ? 'Y' : Math.abs(n.z) > 0.999 ? 'Z' : 'Face';
+      const name = Math.abs(n.x) > 0.999 ? 'X' : Math.abs(n.y) > 0.999 ? 'Y' : Math.abs(n.z) > 0.999 ? 'Z' : t('cut.face');
       return h('div', 'cv-cut', h('span', {}, name), slider,
-        button('Flip', 'Keep the other side', () => s.update(i, { flip: !s.cuts[i].flip })),
-        button('×', 'Remove this cut', () => s.remove(i)));
+        button(t('cut.flip'), t('cut.flipTip'), () => s.update(i, { flip: !s.cuts[i].flip })),
+        button('×', t('cut.remove'), () => s.remove(i)));
     }));
   }
 
@@ -477,8 +479,8 @@ export class ViewerApp {
     slider.addEventListener('input', () => this.core.setExplode(+slider.value));
     this.explodeSlider = slider;
     body.append(slider, h('div', 'cv-buttons',
-      button('Assemble', 'Back to assembled', () => this.core.setExplode(0, true, true)),
-      button('Explode', 'Fully exploded', () => this.core.setExplode(1, true, true))));
+      button(t('assemble'), t('assembleTip'), () => this.core.setExplode(0, true, true)),
+      button(t('explode'), t('explodeFullTip'), () => this.core.setExplode(1, true, true))));
   }
 
   private syncExplode(): void {
@@ -489,10 +491,10 @@ export class ViewerApp {
 
   private buildMeasurePanel(body: HTMLElement): void {
     const modes: [MeasureMode, string, string][] = [
-      ['distance', 'Distance', 'Point to point'],
-      ['edge', 'Edge', 'Edge length, radius and diameter'],
-      ['angle', 'Angle', 'Angle between three points'],
-      ['parts', 'Parts', 'Minimum distance between two parts'],
+      ['distance', t('m.distance'), t('m.distanceTip')],
+      ['edge', t('m.edge'), t('m.edgeTip')],
+      ['angle', t('m.angle'), t('m.angleTip')],
+      ['parts', t('m.parts'), t('m.partsTip')],
     ];
     const bar = h('div', 'cv-buttons cv-modes');
     for (const [mode, label, title] of modes) {
@@ -504,7 +506,7 @@ export class ViewerApp {
       b.dataset.mode = mode;
       bar.append(b);
     }
-    body.append(bar, h('ol', 'cv-results'), h('div', 'cv-buttons', button('Clear', 'Remove every measurement', () => this.measure.clear())));
+    body.append(bar, h('ol', 'cv-results'), h('div', 'cv-buttons', button(t('clear'), t('m.clearTip'), () => this.measure.clear())));
     this.renderMeasure();
   }
 
@@ -548,10 +550,10 @@ export class ViewerApp {
     const fileViews = this.product.manifest.namedViews ?? [];
     const mine = this.userViews();
     const item = (v: ViewState, i: number | null) => {
-      const li = h('li', {}, button(v.name ?? 'View', 'Show this view', () => this.applyView(v)));
+      const li = h('li', {}, button(v.name ?? t('view'), t('v.show'), () => this.applyView(v)));
       li.firstElementChild!.className = 'cv-link';
       if (i !== null) {
-        li.append(button('×', 'Delete this view', () => {
+        li.append(button('×', t('v.delete'), () => {
           const next = this.userViews();
           next.splice(i, 1);
           this.saveUserViews(next);
@@ -560,29 +562,29 @@ export class ViewerApp {
       }
       return li;
     };
-    const name = h('input', { placeholder: 'Name of this view', 'aria-label': 'Name of this view' }) as HTMLInputElement;
-    const add = button('Save view', 'Save the camera, hidden parts, section and explode', () => {
-      const v = this.currentView(name.value.trim() || `View ${mine.length + 1}`);
+    const name = h('input', { placeholder: t('v.name'), 'aria-label': t('v.name') }) as HTMLInputElement;
+    const add = button(t('v.save'), t('v.saveTip'), () => {
+      const v = this.currentView(name.value.trim() || t('v.numbered', { n: mine.length + 1 }));
       this.saveUserViews([...this.userViews(), v]);
       name.value = '';
       this.renderViews();
     });
-    const share = button('Copy link', 'Copy a link that opens this view', async () => {
+    const share = button(t('v.copyLink'), t('v.copyLinkTip'), async () => {
       const frag = `view=${encodeView(this.currentView())}`;
       this.opts.onViewLink?.(frag);
       const url = `${location.href.split('#')[0]}#${frag}`;
       try {
         await this.platform.copyText(url);
-        share.textContent = 'Copied';
+        share.textContent = t('v.copied');
       } catch {
-        share.textContent = 'Link in address bar';
+        share.textContent = t('v.inAddressBar');
       }
-      setTimeout(() => (share.textContent = 'Copy link'), 1500);
+      setTimeout(() => (share.textContent = t('v.copyLink')), 1500);
     });
     body.replaceChildren(
-      ...(fileViews.length ? [h('h4', {}, 'From the file'), h('ul', 'cv-views', ...fileViews.map((v) => item(v, null)))] : []),
-      h('h4', {}, 'Yours'),
-      mine.length ? h('ul', 'cv-views', ...mine.map((v, i) => item(v, i))) : h('p', 'cv-muted', 'None saved yet.'),
+      ...(fileViews.length ? [h('h4', {}, t('v.fromFile')), h('ul', 'cv-views', ...fileViews.map((v) => item(v, null)))] : []),
+      h('h4', {}, t('v.yours')),
+      mine.length ? h('ul', 'cv-views', ...mine.map((v, i) => item(v, i))) : h('p', 'cv-muted', t('v.none')),
       h('div', 'cv-buttons', name, add, share),
     );
   }
@@ -595,8 +597,8 @@ export class ViewerApp {
     const list = this.product.drawings();
     const lang = this.product.lang;
     body.replaceChildren(list.length
-      ? h('ul', 'cv-views', ...list.map((d) => h('li', {}, button(labelText(d.label, d.name, lang), 'Open this drawing', () => this.openDrawingEntry(d)))))
-      : h('p', 'cv-muted', 'No drawings in this file.'));
+      ? h('ul', 'cv-views', ...list.map((d) => h('li', {}, button(labelText(d.label, d.name, lang), t('d.open'), () => this.openDrawingEntry(d)))))
+      : h('p', 'cv-muted', t('d.none')));
     for (const b of body.querySelectorAll('button')) b.className = 'cv-link';
     this.sections.get('drawings')!.parentElement!.hidden = !list.length;
   }
@@ -609,7 +611,7 @@ export class ViewerApp {
   async openDrawingFile(path: string, page = 1): Promise<void> {
     if (this.drawing?.path !== path) {
       const bytes = await this.product?.source.read(path);
-      if (!bytes) throw new Error(`The package has no ${path}.`);
+      if (!bytes) throw new Error(t('noFile', { path }));
       await this.openDrawing(bytes, path);
     }
     if (this.drawing?.view.page !== page) await this.drawing?.view.goto?.(page);

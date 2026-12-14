@@ -3,6 +3,7 @@ import type { HitPointInfo, MeshBVH } from 'three-mesh-bvh';
 import type { Hit, Part, Tool, ViewerCore } from './core';
 import type { PartInfo } from './format';
 import { angleAt, edgeChain, fitCircle, type Circle } from './geometry';
+import { t } from './i18n';
 
 export type MeasureMode = 'distance' | 'edge' | 'angle' | 'parts';
 
@@ -99,13 +100,13 @@ export class Measure implements Tool {
 
   private prompt(): void {
     const need: Record<MeasureMode, string[]> = {
-      distance: ['Click the first point', 'Click the second point'],
-      edge: ['Click an edge: a straight edge gives its length, an arc or hole its radius and diameter'],
-      angle: ['Click a point on the first arm', 'Click the corner', 'Click a point on the second arm'],
-      parts: ['Click the first part', 'Click the second part'],
+      distance: [t('m.firstPoint'), t('m.secondPoint')],
+      edge: [t('m.clickEdge')],
+      angle: [t('m.firstArm'), t('m.corner'), t('m.secondArm')],
+      parts: [t('m.firstPart'), t('m.secondPart')],
     };
     const steps = need[this.mode];
-    this.status.textContent = steps[Math.min(this.mode === 'parts' ? this.pickedParts.length : this.picks.length, steps.length - 1)] + ' · Esc to stop';
+    this.status.textContent = steps[Math.min(this.mode === 'parts' ? this.pickedParts.length : this.picks.length, steps.length - 1)] + ` · ${t('m.escStop')}`;
     this.status.hidden = false;
   }
 
@@ -230,14 +231,15 @@ export class Measure implements Tool {
       if (hint) circle = hint;
       const r = circle.radius;
       const text = chain.closed ? `Ø ${this.len(2 * r)}` : `R ${this.len(r)}`;
-      const sub = chain.closed ? `R ${this.len(r)}${hint ? ' · exact' : ''}` : `Ø ${this.len(2 * r)} · arc ${this.len(chain.length)}${hint ? ' · exact' : ''}`;
+      const exact = hint ? ` · ${t('m.exact')}` : '';
+      const sub = chain.closed ? `R ${this.len(r)}${exact}` : `Ø ${this.len(2 * r)} · ${t('m.arc')} ${this.len(chain.length)}${exact}`;
       const rim = pts[Math.floor(pts.length / 2)];
       segs.push([circle.center, rim]);
       this.addResult([circle.center], segs, circle.center.clone().lerp(rim, 0.5), text, sub);
     } else {
       const straight = chain.points.length === 2;
       this.addResult([pts[0], pts[pts.length - 1]], segs, pts[Math.floor(pts.length / 2)].clone().lerp(pts[Math.ceil((pts.length - 1) / 2)], 0.5),
-        this.len(chain.length), straight ? 'edge length' : 'curve length');
+        this.len(chain.length), straight ? t('m.edgeLength') : t('m.curveLength'));
     }
   }
 
@@ -261,7 +263,7 @@ export class Measure implements Tool {
     }
     if (!best) return this.prompt();
     this.addResult([best.a, best.b], [[best.a, best.b]], best.a.clone().lerp(best.b, 0.5),
-      best.d < 1e-7 ? 'touching' : this.len(best.d), `min distance ${pa.name} – ${pb.name}`);
+      best.d < 1e-7 ? t('m.touching') : this.len(best.d), t('m.minDistance', { a: pa.name, b: pb.name }));
     this.prompt();
   }
 

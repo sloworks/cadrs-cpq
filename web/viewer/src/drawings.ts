@@ -1,3 +1,4 @@
+import { t } from './i18n';
 /**
  * Drawing sheets: PDF (through pdf.js) and DXF (drawn as SVG), each loaded only when such a
  * drawing opens, with
@@ -52,13 +53,13 @@ export class DrawingView {
       return b;
     };
     this.bar.append(
-      btn('← 3D model', 'Back to the 3D model', () => this.onClose()),
-      btn('‹', 'Previous sheet', () => this.goto(this.page - 1)),
+      btn(t('d.back'), t('d.backTip'), () => this.onClose()),
+      btn('‹', t('d.prev'), () => this.goto(this.page - 1)),
       this.pageLabel,
-      btn('›', 'Next sheet', () => this.goto(this.page + 1)),
-      btn('Fit', 'Fit the sheet', () => this.fit()),
-      btn('+', 'Zoom in', () => this.zoomAt(1.25)),
-      btn('−', 'Zoom out', () => this.zoomAt(0.8)),
+      btn('›', t('d.next'), () => this.goto(this.page + 1)),
+      btn(t('fit'), t('d.fitTip'), () => this.fit()),
+      btn('+', t('d.zoomIn'), () => this.zoomAt(1.25)),
+      btn('−', t('d.zoomOut'), () => this.zoomAt(0.8)),
     );
     this.el.append(this.bar, viewport);
 
@@ -128,7 +129,7 @@ export class DrawingView {
   async goto(n: number): Promise<void> {
     if (n < 1 || n > this.pages) return;
     this.page = n;
-    this.pageLabel.textContent = `Sheet ${n} of ${this.pages}`;
+    this.pageLabel.textContent = t('d.sheet', { n, count: this.pages });
     if (this.pdf) {
       const page = await this.pdf.getPage(n);
       const vp = page.getViewport({ scale: 1 });

@@ -143,3 +143,12 @@ Notes on a server for a shared link (decided: later, for the hosted setup), edit
 moving its marks after it is added, user views shared through a server, an indented BOM (needs
 assembly levels in the BOM), dragging a section plane in the 3D view (the panel slider moves it),
 DXF hatches and layers off/on.
+
+## Languages
+
+The viewer writes English and Finnish, from `web/viewer/src/i18n/en.ts` and `fi.ts` (its own
+files, apart from the CPQ's, as the viewer imports nothing of the CPQ). `AppOptions.lang` sets
+it; the standalone page takes `?lang=`, else the choice saved from its language switch, else the
+browser's language. The CPQ page passes the language of its own page. Column and property names
+CADrs writes (Quantity, Part number, Material…) are shown in the viewer's language; names a
+designer added are shown as written. `npm test` fails on a key or placeholder missing in a language.

@@ -1,4 +1,5 @@
 import { unzipSync } from 'fflate';
+import { t } from './i18n';
 
 /**
  * Where a package's files come from. The viewer reads files only through this, so a desktop
@@ -27,7 +28,7 @@ export class ZipSource implements PackageSource {
     try {
       files = unzipSync(zip);
     } catch {
-      throw new Error(`${name} is not a ZIP file.`);
+      throw new Error(t('s.notZip', { name }));
     }
     // A package zipped with its folder around it ("table/product.json") reads the same.
     const manifest = Object.keys(files).filter((p) => p === 'product.json' || p.endsWith('/product.json'))

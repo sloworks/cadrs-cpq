@@ -134,10 +134,14 @@ test('circle through three points and angles', () => {
 
 test('the viewer imports nothing from the CPQ', async () => {
   const { readdirSync, readFileSync } = await import('node:fs');
+  const { dirname, join, normalize } = await import('node:path');
   // Run from web/ (npm test); the bundled test has no source path of its own.
-  for (const f of readdirSync('viewer/src')) {
+  for (const f of readdirSync('viewer/src', { recursive: true }) as string[]) {
+    if (!f.endsWith('.ts')) continue;
     const text = readFileSync(`viewer/src/${f}`, 'utf8');
-    for (const m of text.matchAll(/from '([^']+)'/g)) assert.ok(!m[1].startsWith('../'), `${f} imports ${m[1]}`);
+    for (const m of text.matchAll(/from '([^']+)'/g)) {
+      assert.ok(!m[1].startsWith('.') || !normalize(join(dirname(f), m[1])).startsWith('..'), `${f} imports ${m[1]}`);
+    }
   }
 });
 

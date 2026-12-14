@@ -1,3 +1,4 @@
+import { t } from './i18n';
 /**
  * The `.cadrs-product` format as the viewer reads it: CADrs's `product.json` version 1 plus the
  * optional viewer additions in `docs/viewer.md`. Everything here is pure data, no three.js.
@@ -138,13 +139,13 @@ export class FormatError extends Error {}
 
 export function checkManifest(m: unknown): Manifest {
   const o = m as Manifest;
-  if (!o || typeof o !== 'object') throw new FormatError('product.json is not a JSON object.');
-  if (o.format !== FORMAT) throw new FormatError(`Not a CADrs product package (format "${String(o.format)}").`);
+  if (!o || typeof o !== 'object') throw new FormatError(t('f.notObject'));
+  if (o.format !== FORMAT) throw new FormatError(t('f.format', { format: String(o.format) }));
   if (typeof o.version !== 'number' || o.version > VERSION) {
-    throw new FormatError(`This package is format version ${o.version}; this viewer reads up to ${VERSION}. Update the viewer.`);
+    throw new FormatError(t('f.version', { version: String(o.version), max: VERSION }));
   }
   if (!Array.isArray(o.combinations) || o.combinations.length === 0) {
-    throw new FormatError('The package has no pre-built configurations to show.');
+    throw new FormatError(t('f.noConfigs'));
   }
   return o;
 }

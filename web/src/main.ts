@@ -5,6 +5,8 @@ const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
 const productId = params.get('product') ?? root.dataset.product ?? 'table-basic';
 const lang = params.get('lang') ?? document.documentElement.lang ?? 'en';
+// The viewer reads its language from here.
+document.documentElement.lang = lang;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
   const e = document.createElement(tag);

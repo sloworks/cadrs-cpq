@@ -4,6 +4,7 @@ import {
 } from './format';
 import { contentHash } from './notes';
 import { readJson, type PackageSource } from './source';
+import { t } from './i18n';
 
 export interface Configuration {
   key: string;
@@ -28,12 +29,12 @@ export class Product {
 
   static async open(source: PackageSource, lang = 'en'): Promise<Product> {
     const bytes = await source.read('product.json');
-    if (!bytes) throw new Error(`${source.name} has no product.json, so it is not a CADrs product package.`);
+    if (!bytes) throw new Error(t('p.noManifest', { name: source.name }));
     let raw: unknown;
     try {
       raw = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
-      throw new Error(`${source.name}: product.json is not valid JSON.`);
+      throw new Error(t('p.badJson', { name: source.name }));
     }
     return new Product(source, checkManifest(raw), lang, contentHash(bytes));
   }
@@ -49,9 +50,9 @@ export class Product {
 
   async model(key: string): Promise<Uint8Array> {
     const c = this.configuration(key);
-    if (!c) throw new Error(`No configuration ${key}.`);
+    if (!c) throw new Error(t('p.noConfig', { key }));
     const bytes = await this.source.read(modelPath(c.combination));
-    if (!bytes) throw new Error(`The package has no model for ${c.label}.`);
+    if (!bytes) throw new Error(t('p.noModel', { label: c.label }));
     return bytes;
   }
 
@@ -59,7 +60,7 @@ export class Product {
     let p = this.boms.get(key);
     if (!p) {
       const c = this.configuration(key);
-      if (!c) return Promise.reject(new Error(`No configuration ${key}.`));
+      if (!c) return Promise.reject(new Error(t('p.noConfig', { key })));
       p = (c.combination.bom ? Promise.resolve(null) : readJson<BomFile>(this.source, bomPath(c.combination)))
         .then((file) => normaliseBom(c.combination, file, this.manifest));
       this.boms.set(key, p);

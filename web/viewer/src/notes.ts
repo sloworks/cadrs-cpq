@@ -3,6 +3,7 @@
  * never inside it. Pure data, no DOM or three.js, so a server store can reuse it later.
  */
 import type { ViewState, Vec3 } from './format';
+import { t } from './i18n';
 
 export const NOTES_FORMAT = 'cadrs-notes';
 export const NOTES_VERSION = 1;
@@ -68,12 +69,12 @@ const MAX_TEXT = 10_000;
 /** Checks a parsed notes file and drops what it cannot use; throws when it is not one. */
 export function checkNotes(raw: unknown): NotesFile {
   const o = raw as NotesFile;
-  if (!o || typeof o !== 'object' || o.format !== NOTES_FORMAT) throw new NotesError('Not a CADrs notes file.');
+  if (!o || typeof o !== 'object' || o.format !== NOTES_FORMAT) throw new NotesError(t('n.notNotes'));
   if (typeof o.version !== 'number' || o.version > NOTES_VERSION) {
-    throw new NotesError(`These notes are format version ${o.version}; this viewer reads up to ${NOTES_VERSION}. Update the viewer.`);
+    throw new NotesError(t('n.version', { version: String(o.version), max: NOTES_VERSION }));
   }
-  if (!o.product || typeof o.product.id !== 'string') throw new NotesError('The notes file does not name its product.');
-  if (!Array.isArray(o.notes)) throw new NotesError('The notes file has no notes list.');
+  if (!o.product || typeof o.product.id !== 'string') throw new NotesError(t('n.noProduct'));
+  if (!Array.isArray(o.notes)) throw new NotesError(t('n.noList'));
   const notes: Note[] = [];
   for (const n of o.notes.slice(0, MAX_NOTES)) {
     const note = checkNote(n);
