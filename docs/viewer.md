@@ -35,8 +35,13 @@ CPQ's wrapper.
 const app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true });
 await app.showModel(glbBytes, bom);           // or app.open(product) for a whole package
 app.onSelection((partIds) => …);
-const png = app.snapshot();                   // data URL, for the quote PDF
+const png = app.snapshot();                   // PNG data URL of the view as the user left it
+const pic = app.picture({ view: 'dimetric' }); // canvas: fixed view, framed whole, for the quote PDF
 ```
+
+`picture()` draws with its own camera, so the user's view does not move; the product page sends
+it as a JPEG of at most 700 000 characters (`web/src/viewer.ts`). Its defaults: CADrs's dimetric
+view, orthographic, 1200 × 800 px, 5 % margin, no selection or hover highlight.
 
 `showConfiguration(key)` swaps the model of an opened package; camera, section, selection and
 hidden parts carry over where part ids match.

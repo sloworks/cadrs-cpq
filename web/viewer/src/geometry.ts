@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import type { ExplodeStep } from './format';
 
 /**
@@ -124,4 +124,55 @@ export function fitCircle(points: Vector3[], tol = 0.02): Circle | null {
 /** Angle at `b` between `a` and `c`, degrees. */
 export function angleAt(a: Vector3, b: Vector3, c: Vector3): number {
   return (a.clone().sub(b).angleTo(c.clone().sub(b)) * 180) / Math.PI;
+}
+
+const DIM_EL = Math.asin(Math.sqrt(1 / 8));
+
+/**
+ * CADrs's dimetric view (view_cube.rs `DIMETRIC`: azimuth 45°, elevation 20.705°) as the direction
+ * from focus to camera in the GLB's Y-up axes, where CADrs's Z is Y and its -Y (the Front) is Z.
+ */
+export const DIMETRIC_BACK: [number, number, number] = [Math.SQRT1_2 * Math.cos(DIM_EL), Math.sin(DIM_EL), Math.SQRT1_2 * Math.cos(DIM_EL)];
+
+/** Where a camera goes to show a whole box, and the ortho view height that does. */
+export interface Framing {
+  target: Vector3;
+  position: Vector3;
+  /** World height of the picture at the target. */
+  height: number;
+}
+
+/**
+ * Frames `box` seen from direction `back` (focus to camera) with `up`, so its projected corners
+ * fill the picture less `margin` (a fraction of its width and height) on each side, centred.
+ * `fovDeg` (vertical) gives a perspective framing; without it, orthographic.
+ */
+export function frameBox(box: Box3, back: Vector3, up: Vector3, aspect: number, margin: number, fovDeg?: number): Framing {
+  const d = back.clone().normalize();
+  const r = up.clone().cross(d).normalize();
+  const u = d.clone().cross(r);
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Vector3(
+    i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+  const c = box.getCenter(new Vector3());
+  const xs = corners.map((p) => p.clone().sub(c).dot(r));
+  const ys = corners.map((p) => p.clone().sub(c).dot(u));
+  const target = c.clone()
+    .addScaledVector(r, (Math.min(...xs) + Math.max(...xs)) / 2)
+    .addScaledVector(u, (Math.min(...ys) + Math.max(...ys)) / 2);
+  const fill = 1 - 2 * margin;
+  const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-4);
+  if (fovDeg === undefined) {
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    const height = Math.max(h, w / aspect, 1e-4) / fill;
+    return { target, position: target.clone().addScaledVector(d, radius * 4), height };
+  }
+  const tanV = Math.tan((fovDeg * Math.PI) / 360) * fill, tanH = tanV * aspect;
+  let dist = 0;
+  for (const p of corners) {
+    const q = p.clone().sub(target);
+    const z = q.dot(d);
+    dist = Math.max(dist, z + Math.abs(q.dot(r)) / tanH, z + Math.abs(q.dot(u)) / tanV);
+  }
+  dist = Math.max(dist, radius * 1e-3);
+  return { target, position: target.clone().addScaledVector(d, dist), height: (2 * dist * tanV) / fill };
 }

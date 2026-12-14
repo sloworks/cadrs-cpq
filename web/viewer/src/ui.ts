@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ViewerCore, type StandardView, type TreeNode } from './core';
+import { ViewerCore, type PictureOptions, type StandardView, type TreeNode } from './core';
 import { bomCsv, decodeView, encodeView, formatNumber, labelText, type Bom, type BomLine, type DrawingEntry, type PartInfo, type ViewState } from './format';
 import type { Notes } from './markup';
 import { Measure, type MeasureMode } from './measure';
@@ -175,7 +175,7 @@ export class ViewerApp {
     const c = this.core;
     const views = h('select', 'cv-std') as HTMLSelectElement;
     views.title = 'Standard view';
-    views.append(h('option', { value: '' }, 'View'), ...(['front', 'back', 'top', 'bottom', 'left', 'right', 'iso'] as StandardView[])
+    views.append(h('option', { value: '' }, 'View'), ...(['front', 'back', 'top', 'bottom', 'left', 'right', 'iso', 'dimetric'] as StandardView[])
       .map((v) => h('option', { value: v }, v[0].toUpperCase() + v.slice(1))));
     views.addEventListener('change', () => {
       if (views.value) c.setStandardView(views.value as StandardView);
@@ -236,6 +236,11 @@ export class ViewerApp {
   /** PNG data URL of the current view, for a quote. */
   snapshot(): string {
     return this.core.snapshot();
+  }
+
+  /** The model from a fixed view, framed whole; the user's view stays as it is. */
+  picture(opts?: PictureOptions): HTMLCanvasElement | null {
+    return this.core.picture(opts);
   }
 
   private setTitle(): void {

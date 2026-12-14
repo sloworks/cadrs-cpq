@@ -169,3 +169,44 @@ test('DXF drawings become SVG with their lines, arcs, text and blocks', async ()
   assert.deepEqual(mtextLines('{\\fArial;Ø50}\\PSecond %%c10'), ['Ø50', 'Second Ø10']);
   assert.throws(() => dxfToSvg('0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF'), /nothing to draw/);
 });
+
+test('dimetric view matches CADrs: X and Y foreshortened alike (0.75), Z 0.935', async () => {
+  const { DIMETRIC_BACK } = await import('../src/geometry');
+  const d = new Vector3(...DIMETRIC_BACK);
+  assert.ok(Math.abs(d.length() - 1) < 1e-9);
+  // GLB X, -Z, Y are CADrs X, Y, Z; foreshortening of an axis a is sqrt(1 - (a·d)^2).
+  const fs = (a: Vector3) => Math.sqrt(1 - a.dot(d) ** 2);
+  assert.ok(Math.abs(fs(new Vector3(1, 0, 0)) - 0.75) < 1e-3);
+  assert.ok(Math.abs(fs(new Vector3(0, 0, -1)) - 0.75) < 1e-3);
+  assert.ok(Math.abs(fs(new Vector3(0, 1, 0)) - 0.935) < 1e-3);
+});
+
+test('frameBox fits every corner inside the margin and touches it', async () => {
+  const { DIMETRIC_BACK, frameBox } = await import('../src/geometry');
+  const { Box3, OrthographicCamera, PerspectiveCamera } = await import('three');
+  const box = new Box3(new Vector3(-0.9, 0, -0.4), new Vector3(0.9, 0.75, 0.4)).translate(new Vector3(3, 1, -2));
+  const back = new Vector3(...DIMETRIC_BACK), up = new Vector3(0, 1, 0), aspect = 1.5, margin = 0.05;
+  for (const fov of [undefined, 35]) {
+    const f = frameBox(box, back, up, aspect, margin, fov);
+    const cam = fov === undefined
+      ? new OrthographicCamera((-f.height * aspect) / 2, (f.height * aspect) / 2, f.height / 2, -f.height / 2, 0.01, 100)
+      : new PerspectiveCamera(fov, aspect, 0.01, 100);
+    cam.up.copy(up);
+    cam.position.copy(f.position);
+    cam.lookAt(f.target);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    let maxX = 0, maxY = 0, minX = 1, maxXs = -1;
+    for (let i = 0; i < 8; i++) {
+      const p = new Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
+      maxX = Math.max(maxX, Math.abs(p.x));
+      maxY = Math.max(maxY, Math.abs(p.y));
+      minX = Math.min(minX, p.x);
+      maxXs = Math.max(maxXs, p.x);
+    }
+    const edge = 1 - 2 * margin;
+    assert.ok(maxX <= edge + 1e-9 && maxY <= edge + 1e-9, `${fov}: inside`);
+    assert.ok(Math.max(maxX, maxY) > edge - 1e-6, `${fov}: tight`);
+    if (fov === undefined) assert.ok(Math.abs(minX + maxXs) < 1e-9, 'centred');
+  }
+});

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
 import type { ExplodeStep, ViewState, Vec3 } from './format';
-import { explodeOffsets } from './geometry';
+import { DIMETRIC_BACK, explodeOffsets, frameBox } from './geometry';
 import { Section } from './section';
 import { CadControls } from './controls';
 
@@ -58,7 +58,7 @@ export interface Tool {
   cancel(): void;
 }
 
-export type StandardView = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso';
+export type StandardView = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso' | 'dimetric';
 
 const VIEW_DIRS: Record<StandardView, [Vec3, Vec3]> = {
   front: [[0, 0, 1], [0, 1, 0]],
@@ -68,7 +68,19 @@ const VIEW_DIRS: Record<StandardView, [Vec3, Vec3]> = {
   left: [[-1, 0, 0], [0, 1, 0]],
   right: [[1, 0, 0], [0, 1, 0]],
   iso: [[1, 0.8, 1], [0, 1, 0]],
+  dimetric: [DIMETRIC_BACK, [0, 1, 0]],
 };
+
+/** A picture from a fixed view, for a quote. */
+export interface PictureOptions {
+  view?: StandardView;
+  projection?: 'perspective' | 'orthographic';
+  /** Pixels. */
+  width?: number;
+  height?: number;
+  /** Space round the model, as a fraction of the picture's width and height on each side. */
+  margin?: number;
+}
 
 export interface CoreOptions {
   /** A floor disc under the model, as on the product page. */
@@ -626,6 +638,59 @@ export class ViewerCore extends EventTarget {
   snapshot(): string {
     this.renderer.render(this.scene, this.camera);
     return this.renderer.domElement.toDataURL('image/png');
+  }
+
+  /**
+   * The shown model from `view`, framed whole, without selection or hover highlight. Drawn with its
+   * own camera in one task, so the user's view never moves. Null before a model has loaded.
+   */
+  picture(opts: PictureOptions = {}): HTMLCanvasElement | null {
+    if (!this.root) return null;
+    const { view = 'dimetric', projection = 'orthographic', width = 1200, height = 800, margin = 0.05 } = opts;
+    const [dir, up] = VIEW_DIRS[view];
+    const box = this.visibleBox();
+    const aspect = width / height;
+    const persp = projection === 'perspective';
+    const f = frameBox(box, new THREE.Vector3(...dir), new THREE.Vector3(...up), aspect, margin, persp ? this.perspective.fov : undefined);
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const r = Math.max(sphere.radius, 0.01);
+    const cam = persp
+      ? new THREE.PerspectiveCamera(this.perspective.fov, aspect)
+      : new THREE.OrthographicCamera((-f.height * aspect) / 2, (f.height * aspect) / 2, f.height / 2, -f.height / 2);
+    cam.up.set(...up);
+    cam.position.copy(f.position);
+    cam.lookAt(f.target);
+    // The ground disc reaches about 3 r from the centre.
+    const dist = f.position.distanceTo(sphere.center);
+    cam.near = Math.max(dist - r * 4, r / 1000);
+    cam.far = dist + r * 4;
+    cam.updateProjectionMatrix();
+
+    const selection = [...this.selection], hovered = this.hovered;
+    this.selection.clear();
+    this.hovered = null;
+    this.applyLooks();
+    const overlay = this.overlay.visible;
+    this.overlay.visible = false;
+    const ratio = this.renderer.getPixelRatio();
+    const size = this.renderer.getSize(new THREE.Vector2());
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.section.beforeRender();
+    this.renderer.render(this.scene, cam);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    out.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
+
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(size.x, size.y, false);
+    this.overlay.visible = overlay;
+    for (const id of selection) this.selection.add(id);
+    this.hovered = hovered;
+    this.applyLooks();
+    this.renderer.render(this.scene, this.camera);
+    return out;
   }
 
   // ---- loop ----
