@@ -196,7 +196,7 @@ export const fi: Messages = {
   'n.deleteTip': 'Poista tämä muistiinpano',
   'n.allResolved': 'Kaikki muistiinpanot on ratkaistu.',
   'n.none': 'Ei vielä muistiinpanoja. Valitse työkalu lisätäksesi.',
-  'col.Price code': 'Hintakoodi',
+  'col.Price code for CPQ': 'Hintakoodi CPQ:lle',
   'col.Area m²': 'Pinta-ala m²',
   'colour.red': 'Punainen',
   'colour.blue': 'Sininen',

@@ -194,7 +194,7 @@ export const en = {
   'n.deleteTip': 'Delete this note',
   'n.allResolved': 'Every note is resolved.',
   'n.none': 'No notes yet. Pick a tool to add one.',
-  'col.Price code': 'Price code',
+  'col.Price code for CPQ': 'Price code for CPQ',
   'col.Area m²': 'Area m²',
   'colour.red': 'Red',
   'colour.blue': 'Blue',
