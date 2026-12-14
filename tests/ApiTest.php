@@ -131,6 +131,11 @@ check($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_enco
 $me = $json($app->handle('GET', '/api/admin/me', [], [], ''));
 check($me['needsSetup'] === true && $me['signedIn'] === false, 'no admin yet');
 check($app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'guess', 'email' => 'a@shop.test', 'password' => 'long enough password']))->status === 401, 'setup needs the config token');
+$r = $app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => hash('sha256', 'secret'), 'email' => 'a@shop.test', 'password' => 'long enough password']));
+check($r->status === 401 && str_contains($json($r)['error'] ?? '', 'not its sha256'), 'setup names a typed hash');
+$cmdApp = new App($db, ['adminTokenSha256' => "php -r 'echo hash(\"sha256\", \"secret\");'"] + $config, new PackageService($db, $files), $files, $mailer);
+$r = $cmdApp->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'a@shop.test', 'password' => 'long enough password']));
+check($r->status === 500 && str_contains($json($r)['error'] ?? '', '64-character'), 'setup names a command pasted as adminTokenSha256');
 check($app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'a@shop.test', 'password' => 'short']))->status === 422, 'short password refused');
 $r = $app->handle('POST', '/api/admin/setup', [], [], json_encode(['token' => 'secret', 'email' => 'A@shop.test', 'password' => 'long enough password']));
 preg_match('/^cpq_admin=([0-9a-f]+);.*HttpOnly; SameSite=Strict$/', $r->headers['Set-Cookie'] ?? '', $cm);

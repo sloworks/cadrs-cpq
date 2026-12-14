@@ -11,8 +11,8 @@ return [
     'defaultLanguage' => 'en',
     'defaultVatPercent' => 25.5,
     'priceList' => 'default',
-    // sha256 of a long random token: creates the first admin on admin.html, and lets
-    // tools/upload-package.php upload packages.
+    // The 64-hex sha256 of a long random token, not the command; admin.html and
+    // tools/upload-package.php take the token itself (docs/deploy.md has the commands).
     // php -r 'echo hash("sha256", "your-token"), PHP_EOL;'
     'adminTokenSha256' => '',
     // The site's address, for links in emails and quote PDFs.
@@ -20,6 +20,7 @@ return [
     'mail' => [
         // "mail": PHP's mail(), as web hotels provide; "file": write .eml files to dir instead, for local runs.
         'transport' => 'mail',
+        // 'Name <address>', with an address on the hotel's own domain.
         'from' => 'Quotes <quotes@example.com>',
         'dir' => __DIR__ . '/../storage/mail',
     ],

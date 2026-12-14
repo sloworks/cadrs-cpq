@@ -79,7 +79,7 @@ function signInPage(): void {
   const token = input({ type: 'password', autocomplete: 'off', required: true });
   const form = el('form', { class: 'signin' },
     el('h1', {}, me.needsSetup ? 'Create the first admin' : 'Sign in'),
-    ...(me.needsSetup ? [el('p', {}, 'Enter the setup token whose sha256 is adminTokenSha256 in config.php.'), el('label', {}, 'Setup token', token)] : []),
+    ...(me.needsSetup ? [el('p', {}, 'Enter the setup token itself, not the sha256 hash that is in config.php.'), el('label', {}, 'Setup token', token)] : []),
     el('label', {}, 'Email', email),
     el('label', {}, me.needsSetup ? 'Password (at least 12 characters)' : 'Password', password),
     el('button', { type: 'submit' }, me.needsSetup ? 'Create and sign in' : 'Sign in'));

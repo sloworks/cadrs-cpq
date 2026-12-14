@@ -4,6 +4,11 @@ declare(strict_types=1);
 // The folder holding config/ and src/; on a hotel whose web root is public_html/cpq, e.g. '/home/<account>/cpq'.
 $appDir = dirname(__DIR__);
 
+if (!is_file($appDir . '/src/bootstrap.php')) {
+    http_response_code(500);
+    echo 'api.php: no src/bootstrap.php under $appDir; set $appDir to the absolute path of the folder holding config/ and src/, starting with /.';
+    exit;
+}
 require $appDir . '/src/bootstrap.php';
 
 use Cpq\Http\App;

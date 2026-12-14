@@ -15,12 +15,16 @@ customer accepts it online from the link in the email, or replies to the order h
 | --- | --- |
 | `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing, money, quote PDF. No IO. |
 | `src/Infra` | Database, file store by sha256, package upload, price lists, extras, settings, admin sign-in, quotes and email |
-| `src/Http/App.php` | JSON API (routes are listed at the top of the file) |
-| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, built `assets/` |
-| `web/` | Page sources (TypeScript, three.js), built with esbuild |
+| `src/Http/App.php`, `Response.php` | JSON API (routes are listed at the top of `App.php`) |
+| `src/bootstrap.php` | Class autoloader (no Composer) |
+| `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
+| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js` are built) |
+| `web/src/` | Page sources (TypeScript, three.js), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` 3D view, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
+| `tools/dev-router.php` | Router for `php -S` in local runs |
+| `tests/` | `run.php` runs `CoreTest.php` and `ApiTest.php` |
 
 ## Run locally
 
@@ -33,15 +37,18 @@ php -S localhost:8000 -t public tools/dev-router.php
 python3 tools/make-sample-package.py samples/table-basic            # 945 combinations, about 7 MB
 ```
 
-Open http://localhost:8000/admin.html, create the first admin with the token whose sha256 is in
-`config.php`, then:
+Open http://localhost:8000/admin.html, create the first admin with the token itself (`config.php`
+holds only its sha256; [docs/deploy.md](docs/deploy.md#the-admin-token-and-its-hash) has the
+commands), then:
 
 1. **Products**: pick the `samples/table-basic` folder (or a `.cadrs-product` file). Large packages
    can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
-   **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
+   **Delete** removes a version that is not published and no quote uses, with the files only it
+   used. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order.
+   The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`.
 3. **Extras**: delivery, assembly and the like, each priced by the price line with its code.
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
@@ -55,9 +62,11 @@ Open http://localhost:8000/admin.html, create the first admin with the token who
 The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
 are written as `.eml` files instead of sent.
 
-On a web hotel ([docs/deploy.md](docs/deploy.md) has the steps for sloworks.fi's): upload everything, point the domain's web root at `public/`, keep `config/`, `src/`
-and the storage folder outside it, and run `db/schema.sql` in phpMyAdmin. Set `mail.from` to an
-address on the hotel's own domain, or its mail server may drop the quotes.
+On a web hotel, follow [docs/deploy.md](docs/deploy.md) (the steps used for cpq.sloworks.fi): the
+CPQ gets its own subdomain whose document root holds the contents of `public/`, with `config/`,
+`src/` and `storage/` outside it and `$appDir` in `api.php` set to their absolute path. Set
+`mail.from` to `'Name <address>'` with an address on the hotel's own domain, or its mail server
+may drop the quotes.
 
 ## Tests
 

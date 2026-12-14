@@ -18,74 +18,137 @@ in `docs/package-format.md`.
 ## Where it goes
 
 The pages call `/api/...` from the root of their domain, and the WordPress site owns the root of
-sloworks.fi, so the CPQ needs **its own subdomain**, e.g. `cpq.sloworks.fi`:
+sloworks.fi, so the CPQ needs **its own subdomain**, e.g. `cpq.sloworks.fi`. The hotel's panel
+only takes document roots inside `public_html`, so the live install (2026-12-14) is:
 
 ```
-~/cpq/                  # outside public_html
+/home/<account>/cpq/                # outside public_html
   config/config.php
   src/
   db/schema.sql
-  storage/              # writable by PHP; package files and their .gz copies
-  public/               # the subdomain's document root
+  storage/                          # writable by PHP; package files and their .gz copies
+/home/<account>/public_html/cpq/    # the subdomain's document root
+  index.html  admin.html  quote.html  api.php  .htaccess  assets/
 ```
 
-In the control panel, create the subdomain with document root `~/cpq/public` and turn on its
-free TLS certificate (Let's Encrypt). If the panel only allows document roots inside
-`public_html`, use `public_html/cpq/` as the root and keep the other folders in `~/cpq/`; then
-put the contents of `public/` (not the folder) in `public_html/cpq/` and set `$appDir` at the top
-of its `api.php` to `~/cpq` written out in full (e.g. `/home/<account>/cpq`). If that folder
-already has a `.htaccess` (the panel writes one with the PHP version), keep its lines and add
-the CPQ's below them.
+- In the control panel, create the subdomain with document root
+  `/home/<account>/public_html/cpq` and turn on its free TLS certificate (Let's Encrypt).
+- Copy what is **inside** `public/` straight into that folder, not a `public/` folder within it:
+  `api.php` and `.htaccess` must sit next to `index.html` in the document root.
+- Set `$appDir` at the top of that `api.php` to the app folder as an absolute path,
+  `'/home/<account>/cpq'`. It must start with `/`: without it PHP looks for
+  `home/<account>/cpq/src/bootstrap.php` under the web root and stops with a `require` error.
+- The panel may already have put a `.htaccess` (PHP version) and a `php.ini` in the folder. Keep
+  both, and add the lines of the CPQ's `.htaccess` below the panel's lines.
+
+A panel that allows a document root outside `public_html` can use `/home/<account>/cpq/public`
+instead; then upload `public/` as it is and leave `$appDir` alone.
 
 ## First install
 
 1. Build on your own computer: `cd web && npm ci && npm run build`. This writes `public/assets/`.
-2. Upload `config/`, `src/`, `db/` and `public/` (with `public/.htaccess` and `public/assets/`;
-   some FTP programs hide files starting with a dot). Create an empty `storage/` folder.
+2. Upload `config/`, `src/` and `db/` to `/home/<account>/cpq/`, and the contents of `public/`
+   (with `.htaccess` and `assets/`; some FTP programs hide files starting with a dot) to the
+   document root. Create an empty `storage/` folder in `/home/<account>/cpq/`.
    `web/`, `tests/`, `tools/` and `node_modules/` stay at home.
 3. Control panel: create a MariaDB database and user, then import `db/schema.sql` in phpMyAdmin.
 4. Copy `config/config.example.php` to `config/config.php` on the hotel and set:
    - `db`: `mysql:host=localhost;dbname=<database>;charset=utf8mb4`, the user and password
-   - `adminTokenSha256`: `php -r 'echo hash("sha256", "<long random token>"), PHP_EOL;'`
+   - `adminTokenSha256`: the sha256 of a long random token (see below)
    - `baseUrl`: `https://cpq.sloworks.fi`
-   - `mail.from`: an address on sloworks.fi, or the hotel's mail server may drop the quotes
+   - `mail.from`: `'Quotes <quotes@sloworks.fi>'` (name, then the address in `< >`), with an
+     address on sloworks.fi, or the hotel's mail server may drop the quotes
 5. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token, then fill
    in **Settings** and **Prices** and upload a product under **Products**.
 
-## Check it
+### The admin token and its hash
+
+Make up a long random token and keep it. `config.php` holds only its sha256; the setup form on
+`admin.html` (and `tools/upload-package.php`) takes the token itself.
 
 ```sh
-# 200, Content-Type: application/json
-curl -sI https://cpq.sloworks.fi/api/products/<product id>
-# Content-Type: model/gltf-binary and Content-Encoding: gzip
-curl -sI -H 'Accept-Encoding: gzip' "https://cpq.sloworks.fi/<modelUrl from the page's check request>"
-# 404, not the file
+# Linux / macOS
+printf %s '<token>' | sha256sum
+```
+
+```powershell
+# Windows PowerShell
+$t = '<token>'
+-join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($t)) | ForEach-Object { $_.ToString('x2') })
+```
+
+Paste only the 64 characters of hex into config.php:
+`'adminTokenSha256' => '<64 hex characters>',` (not the command, and without the ` -` that `sha256sum` prints after it). `echo` without `-n`
+hashes a newline too and gives a different hash. The setup form says which of the two was mixed up.
+
+## Check it
+
+In this order; each step needs the one before it:
+
+```sh
+# 1. PHP runs api.php and finds config/ and src/: JSON {"error":"Not found."}
+curl -i https://cpq.sloworks.fi/api.php
+# 2. The document root is the right folder: 200
+curl -sI https://cpq.sloworks.fi/index.html
+# 3. The built pages were uploaded: 200
+curl -sI https://cpq.sloworks.fi/assets/app.js
+# 4. The rewrite works: JSON (even an error)
+curl -i https://cpq.sloworks.fi/api/products/table-basic
+# 5. Secrets are not served: 404
 curl -sI https://cpq.sloworks.fi/config/config.php
 ```
 
-Then ask for a quote on the configurator page and see that the PDF, with its picture, reaches the
-customer's and the order handler's inbox.
+| Answer | Cause |
+|---|---|
+| 1 gives `api.php: no src/bootstrap.php under $appDir` or a PHP `require` error | `$appDir` is wrong or does not start with `/` |
+| 1 gives `Copy config/config.example.php ...` | `config/config.php` is missing under `$appDir` |
+| 1 or 2 give the hotel's 404 page | the subdomain's document root is not the folder holding `api.php`, or the files sit one folder deeper (`public/` uploaded as a folder) |
+| 3 gives 404 | `public/assets/` was not built or not uploaded |
+| 4 gives an HTML 404 page | see below |
+
+Once a product is published: `curl -sI -H 'Accept-Encoding: gzip' "https://cpq.sloworks.fi/<modelUrl
+from the page's check request>"` gives `Content-Type: model/gltf-binary` and `Content-Encoding:
+gzip`. Then ask for a quote on the configurator page and see that the PDF, with its picture,
+reaches the customer's and the order handler's inbox.
+
+The configurator page saying **No published product with this id.** means the install works and
+no product is published yet: go on to the first product.
+
+## First product and prices
+
+Until CADrs pre-builds combinations, use the sample table:
+
+```sh
+python3 tools/make-sample-package.py samples/table-basic
+```
+
+On **Products**, pick the `samples/table-basic` folder (or a `.cadrs-product` zip of it, such as
+`sample-table.cadrs-product`), then **Publish** it. Add a price line under **Prices** for each of
+these codes (`BASE` is the CPQ's own, the others are on the sample's BOM rows); a code without
+one shows as unpriced on the quote:
+
+| Code | What | Typical unit |
+|---|---|---|
+| `BASE` | the table itself, once per product | once per product |
+| `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS` | table top by material | per m² |
+| `LEG` | one leg | each |
+| `FRAME` | the frame | each |
+
+The configurator at `https://cpq.sloworks.fi` then shows the table and takes quote requests.
+
+Each upload of a changed package makes a new version. **Delete** on Products removes a version
+that is not published and that no quote uses, with the stored files only it used.
 
 ## When the page says the request did not reach the CPQ
 
-`/api/...` answered with an HTML page, not the CPQ's JSON, so `api.php` never ran:
+`/api/...` answered with an HTML page, not the CPQ's JSON, so `api.php` never ran. Run the checks
+above in order first; if 1 to 3 pass and 4 does not, it is the rewrite:
 
-```sh
-curl -i https://cpq.sloworks.fi/api/products/table-basic       # JSON (even an error) = fine
-curl -i https://cpq.sloworks.fi/api.php/products/table-basic   # JSON here but not above = the rewrite
-curl -sI https://cpq.sloworks.fi/assets/app.js                 # 200 = the document root is public/
-```
-
-- `public/.htaccess` missing: FTP programs often skip files starting with a dot.
-- The subdomain's root is not `public/`, so `.htaccess` and `api.php` are one folder too deep.
-- The root sits inside `public_html/` and the CPQ's `.htaccess` is missing: WordPress's
-  `.htaccess` above it then answers with its 404 page.
+- `.htaccess` missing in the document root: FTP programs often skip files starting with a dot.
+- The CPQ's lines are not in the `.htaccess` next to `api.php`: WordPress's `.htaccess` in
+  `public_html` then answers with its 404 page.
 - The hotel's own Finnish 404 page ("Haettua dokumenttia ei löytynyt") for `/api/...`: the
-  rewrite did not run. Check that the CPQ's lines are in `.htaccess` in the same folder as
-  `api.php`, and that no earlier line says `RewriteEngine Off`.
-
-A JSON `No published product with this id.` instead means the page asks for `table-basic`; open
-it with `?product=<id>` or publish that product.
+  rewrite did not run. Check that no earlier line in `.htaccess` says `RewriteEngine Off`.
 
 ## Updates
 

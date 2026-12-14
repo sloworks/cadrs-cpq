@@ -348,7 +348,14 @@ final class App
                 return Response::error('An admin already exists. Sign in instead.', 409);
             }
             $hash = (string) ($this->config['adminTokenSha256'] ?? '');
-            if ($hash === '' || !hash_equals($hash, hash('sha256', (string) ($b['token'] ?? '')))) {
+            $typed = (string) ($b['token'] ?? '');
+            if (preg_match('/^[0-9a-f]{64}$/', $hash) !== 1) {
+                return Response::error('adminTokenSha256 in config.php must be the 64-character sha256 of the token, not the command that makes it.', 500);
+            }
+            if (hash_equals($hash, strtolower($typed))) {
+                return Response::error('Type the token itself here, not its sha256 from config.php.', 401);
+            }
+            if (!hash_equals($hash, hash('sha256', $typed))) {
                 return Response::error('The setup token does not match adminTokenSha256 in config.php.', 401);
             }
             $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
