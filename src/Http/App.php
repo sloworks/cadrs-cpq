@@ -41,6 +41,7 @@ use Cpq\Infra\UploadError;
  *   POST /api/admin/packages                        body = product.json with files -> {version, status, needed}
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
+ *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
  *   GET  /api/admin/products                        products with their package versions
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
@@ -402,6 +403,16 @@ final class App
         if ($method === 'POST' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/publish$#', $path, $m)) {
             $this->packages->publish($m[1], $m[2]);
             return Response::json(['published' => $m[2]]);
+        }
+        // POST like publish: the DELETE method was never checked on the web hotel.
+        if ($method === 'POST' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/delete$#', $path, $m)) {
+            try {
+                return Response::json(['deleted' => $m[2], 'removedFiles' => $this->packages->delete($m[1], $m[2])]);
+            } catch (\OutOfBoundsException $e) {
+                return Response::error($e->getMessage(), 404);
+            } catch (UploadError $e) {
+                return Response::error($e->getMessage(), 409);
+            }
         }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
             $b = $this->jsonBody($body);

@@ -38,7 +38,7 @@ interface QuoteDetail {
 }
 interface LabelItem { target: string; what: string; package: Record<string, string>; edits: Record<string, string> }
 interface LabelSheet { productId: string; version: string; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
-interface Product { id: string; name: string; published: string | null; versions: { version: string; status: string; createdAt: string; files: number; bytes: number }[] }
+interface Product { id: string; name: string; published: string | null; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 interface PriceLine { code: string; label: string | null; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
 interface Discount { label?: string; percent?: number; amount?: number; minNet: number }
 interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[] }
@@ -372,6 +372,21 @@ async function productsPage(main: HTMLElement): Promise<void> {
             });
             action.append(b);
           } else action.append('Upload again to finish');
+          if (v.version !== p.published) {
+            if (v.quotes > 0) action.append(' ', el('span', { class: 'hint' }, `kept: ${v.quotes} ${v.quotes === 1 ? 'quote' : 'quotes'}`));
+            else {
+              const d = el('button', { type: 'button' }, 'Delete');
+              d.addEventListener('click', async () => {
+                if (!confirm(`Delete version ${v.version} of ${p.name}? Its files that no other version uses are removed from the server.`)) return;
+                try {
+                  const r = await admin<{ removedFiles: number }>('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/delete`);
+                  await productsPage(main);
+                  flash(main, `${p.name} ${v.version} deleted; ${r.removedFiles} files removed.`, true);
+                } catch (e) { flash(main, (e as Error).message); }
+              });
+              action.append(' ', d);
+            }
+          }
           return el('tr', {}, el('td', {}, el('code', {}, v.version)), el('td', {}, v.createdAt.slice(0, 16).replace('T', ' ')),
             el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status), action);
         }))));

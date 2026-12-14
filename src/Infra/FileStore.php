@@ -23,6 +23,14 @@ final class FileStore
         return is_file($this->path($sha256));
     }
 
+    /** Removes a stored file and the .gz copy App::gzipped() writes beside it; true if the file was there. */
+    public function delete(string $sha256): bool
+    {
+        $path = $this->path($sha256);
+        @unlink($path . '.gz');
+        return is_file($path) && unlink($path);
+    }
+
     /** Moves $tmpFile into the store if its size and hash match. */
     public function put(string $tmpFile, string $expectedSha, int $expectedSize): void
     {

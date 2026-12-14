@@ -279,6 +279,39 @@ $mailer->sent = [];
 $app->handle('POST', "/api/quotes/{$q4['id']}/accept", [], [], json_encode(['t' => $lm4[1] ?? '']));
 check(str_starts_with($mailer->sent[0]->subject ?? '', 'Accepted quote') && str_contains($mailer->sent[0]->text, '(Finnish)'), 'order handler email in English names the quote language');
 
+// Deleting versions: $version is published and quoted, $s2['version'] shares all its files.
+$del = fn (string $v) => $app->handle('POST', "/api/admin/packages/table-basic/$v/delete", [], $admin, '');
+check($del($version)->status === 409, 'the published version cannot be deleted');
+$app->handle('POST', "/api/admin/packages/table-basic/{$s2['version']}/publish", [], $admin, '');
+$r = $del($version);
+check($r->status === 409 && str_contains($json($r)['error'], 'quotes refer'), 'a version that quotes refer to cannot be deleted');
+$app->handle('POST', "/api/admin/packages/table-basic/$version/publish", [], $admin, '');
+$v3 = $m;
+$v3['name'] = 'Table 3';
+$only = $v3['files'][0]['path'];
+$onlyBytes = 'bytes only version 3 has';
+$v3['files'][0]['sha256'] = hash('sha256', $onlyBytes);
+$v3['files'][0]['size'] = strlen($onlyBytes);
+$s3 = $json($app->handle('POST', '/api/admin/packages', [], $admin, json_encode($v3)));
+check($s3['needed'] === [$only], 'version 3 needs only its own file');
+$app->handle('PUT', "/api/admin/packages/table-basic/{$s3['version']}/files/$only", [], $admin, $onlyBytes);
+$app->handle('GET', "/api/products/table-basic/files/{$s3['version']}/$only", [], ['accept-encoding' => 'gzip'], '');
+$onlyFile = $files->path($v3['files'][0]['sha256']);
+$shared = $files->path($m['files'][1]['sha256']);
+check(is_file($onlyFile) && is_file("$onlyFile.gz"), 'version 3 file and its gzip copy stored');
+$byVersion = array_column($json($app->handle('GET', '/api/admin/products', [], $admin, ''))[0]['versions'], null, 'version');
+check($byVersion[$version]['quotes'] > 0 && $byVersion[$s3['version']]['quotes'] === 0, 'products list counts quotes per version');
+$r = $del($s3['version']);
+check($r->status === 200 && $json($r)['removedFiles'] === 1 && !is_file($onlyFile) && !is_file("$onlyFile.gz") && is_file($shared), 'deleting removes only the files no other version uses');
+check($db->query("SELECT COUNT(*) FROM blobs WHERE sha256 = '{$v3['files'][0]['sha256']}'")->fetchColumn() == 0, 'its blob row goes too');
+$r = $del($s2['version']);
+check($r->status === 200 && $json($r)['removedFiles'] === 0 && is_file($shared), 'a version sharing every file removes none');
+check($del($s2['version'])->status === 404, 'deleting again finds nothing');
+check($app->handle('POST', "/api/admin/packages/table-basic/{$s2['version']}/publish", [], $admin, '')->status === 422, 'a deleted version cannot be published');
+check($app->handle('POST', "/api/admin/packages/table-basic/$version/delete", [], [], '')->status === 401, 'deleting needs admin');
+$view = $json($app->handle('GET', '/api/products/table-basic', [], [], ''));
+check($view['product']['version'] === $version, 'the published version still serves');
+
 check($app->handle('POST', '/api/admin/logout', [], $session, '')->status === 200 && $app->handle('GET', '/api/admin/products', [], $session, '')->status === 401, 'sign out ends the session');
 
 exec('rm -rf ' . escapeshellarg($pkg) . ' ' . escapeshellarg($store));

@@ -11,6 +11,7 @@ use Cpq\Core\Manifest;
  * 1. startUpload(manifest) creates the version and answers with the files still needed;
  * 2. putFile() for each needed file, checked against its size and sha256;
  * 3. when every file is stored the version becomes ready, and publish() can make it live.
+ * delete() removes an unpublished version that no quote uses, and the files only it used.
  */
 final class PackageService
 {
@@ -79,7 +80,73 @@ final class PackageService
         if ($row === null || $row['status'] !== 'ready') {
             throw new UploadError("$product $version is not fully uploaded yet.");
         }
-        $this->db->prepare('UPDATE products SET published_version = ? WHERE id = ?')->execute([$version, $product]);
+        // Conditional so a version deleted since the check above is not published.
+        $this->db->prepare("UPDATE products SET published_version = ? WHERE id = ? AND EXISTS (SELECT 1 FROM package_versions WHERE product_id = ? AND version = ? AND status = 'ready')")
+            ->execute([$version, $product, $product, $version]);
+    }
+
+    /**
+     * Deletes a version that is not published and that no quote refers to, then removes its stored
+     * files (and their .gz copies) that no other version and no quote uses.
+     *
+     * @return int the number of files removed from storage
+     */
+    public function delete(string $product, string $version): int
+    {
+        if ($this->versionRow($product, $version) === null) {
+            throw new \OutOfBoundsException("$product has no version $version.");
+        }
+        $q = $this->db->prepare('SELECT DISTINCT sha256 FROM package_files WHERE product_id = ? AND version = ?');
+        $q->execute([$product, $version]);
+        $shas = $q->fetchAll(\PDO::FETCH_COLUMN);
+
+        $this->db->beginTransaction();
+        try {
+            // One conditional delete, so a publish or quote that lands after a separate check still blocks it.
+            $del = $this->db->prepare('DELETE FROM package_versions WHERE product_id = ? AND version = ?
+                AND NOT EXISTS (SELECT 1 FROM products WHERE id = ? AND published_version = ?)
+                AND NOT EXISTS (SELECT 1 FROM quotes WHERE product_id = ? AND version = ?)');
+            $del->execute([$product, $version, $product, $version, $product, $version]);
+            if ($del->rowCount() === 0) {
+                throw new UploadError($this->whyKept($product, $version));
+            }
+            $this->db->prepare('DELETE FROM package_files WHERE product_id = ? AND version = ?')->execute([$product, $version]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+
+        $removed = 0;
+        $used = $this->db->prepare('SELECT 1 FROM package_files WHERE sha256 = ? UNION ALL SELECT 1 FROM quotes WHERE image_sha = ? OR pdf_sha = ?');
+        foreach ($shas as $sha) {
+            $used->execute([$sha, $sha, $sha]);
+            $inUse = $used->fetchColumn() !== false;
+            $used->closeCursor();
+            if ($inUse) {
+                continue;
+            }
+            $this->db->prepare('DELETE FROM blobs WHERE sha256 = ?')->execute([$sha]);
+            if ($this->files->delete($sha)) {
+                $removed++;
+            }
+            // An upload that started meanwhile may have counted this file as stored: make it ask again.
+            $this->db->prepare("UPDATE package_versions SET status = 'uploading' WHERE status = 'ready'
+                AND EXISTS (SELECT 1 FROM package_files f WHERE f.product_id = package_versions.product_id AND f.version = package_versions.version AND f.sha256 = ?)")
+                ->execute([$sha]);
+        }
+        return $removed;
+    }
+
+    private function whyKept(string $product, string $version): string
+    {
+        $q = $this->db->prepare('SELECT COUNT(*) FROM quotes WHERE product_id = ? AND version = ?');
+        $q->execute([$product, $version]);
+        $quotes = (int) $q->fetchColumn();
+        if ($quotes > 0) {
+            return "$product $version cannot be deleted: $quotes " . ($quotes === 1 ? 'quote refers' : 'quotes refer') . ' to it.';
+        }
+        return "$product $version is published. Publish another version before deleting it.";
     }
 
     public function publishedManifest(string $product): ?Manifest
@@ -110,10 +177,12 @@ final class PackageService
     {
         $out = [];
         foreach ($this->db->query('SELECT id, name, published_version FROM products ORDER BY name, id')->fetchAll() as $p) {
-            $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
+            $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes,
+                (SELECT COUNT(*) FROM quotes q WHERE q.product_id = v.product_id AND q.version = v.version) AS quotes
+                FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.product_id, v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
             $q->execute([$p['id']]);
             $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'versions' => array_map(fn ($v) => [
-                'version' => $v['version'], 'status' => $v['status'], 'createdAt' => $v['created_at'], 'files' => (int) $v['files'], 'bytes' => (int) $v['bytes'],
+                'version' => $v['version'], 'status' => $v['status'], 'createdAt' => $v['created_at'], 'files' => (int) $v['files'], 'bytes' => (int) $v['bytes'], 'quotes' => (int) $v['quotes'],
             ], $q->fetchAll())];
         }
         return $out;

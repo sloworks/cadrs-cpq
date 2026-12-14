@@ -40,6 +40,9 @@ with the same contents) on the admin's computer and:
 If an upload stops, picking the package again sends only the files still missing. Files are stored by hash,
 so versions share the files they have in common.
 
+A version that is not published and that no quote refers to can be deleted (**Delete** beside it under
+**Products**). The files only that version used are removed from storage with their `.gz` copies.
+
 ## product.json
 
 ```json
