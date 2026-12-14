@@ -43,8 +43,10 @@ Open http://localhost:8000/admin.html, create the first admin with the token who
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order.
 3. **Extras**: delivery, assembly and the like, each priced by the price line with its code.
-4. **Settings**: seller details for the PDF, the order handler's email, validity, and whether
-   quotes go to the customer at once or wait for the order handler.
+4. **Settings**: seller details for the PDF, the order handler's email and its language (English
+   or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
+   the customer at once or wait for the order handler. The customer's PDF, email and accept page
+   are in the language of the configurator page (`?lang=fi`): Finnish or English.
 5. **Quotes**: **Edit** a quote before it goes out: price lines (price an unpriced item, change a
    price, add a line once per order such as delivery), quantity, discount, validity, the customer's
    name and email, and a message printed on the PDF and in the email. Saving prints the PDF again;
@@ -67,4 +69,4 @@ cd web && npx tsc --noEmit
 ## Not built yet
 
 Changing the configuration of a quote on the admin page, several price lists or customer-specific
-prices, label editing for rule messages and extras in other languages, quote PDFs in other languages, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.
+prices, label editing for rule messages and extras in other languages, price line and extra labels per language, quote PDFs in languages other than English and Finnish, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.

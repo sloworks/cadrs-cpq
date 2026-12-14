@@ -3,13 +3,15 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
-use Cpq\Core\Money;
 use Cpq\Core\QuoteDocument;
 use Cpq\Core\QuoteEdit;
+use Cpq\Core\QuoteText;
 
 /**
  * Quotes after the price is checked: stores the quote and its PDF, emails the customer and the
  * order handler, and takes the customer's acceptance through the secret link in the email.
+ * The customer's PDF and email are in the quote's language; the order handler's email is in the
+ * orderHandlerLanguage setting.
  *
  * Status: requested (waiting for the order handler) -> sent (customer has the PDF and link) -> accepted.
  * An edit sends a quote back to requested.
@@ -40,7 +42,7 @@ final class QuoteService
             'customer_name' => $q['name'], 'customer_email' => $q['email'], 'product_name' => $q['productName'], 'part_number' => $q['partNumber'],
             'options_json' => json_encode($q['options'], JSON_THROW_ON_ERROR), 'quantity' => $q['quantity'],
             'price_json' => json_encode($q['price'], JSON_THROW_ON_ERROR), 'image_sha' => $q['image'] === null ? null : $this->files->putBytes($q['image']),
-            'message' => null,
+            'message' => null, 'language' => QuoteText::supported($q['language']),
         ];
         $id = $row['id'];
         $validUntil = $row['valid_until'];
@@ -48,7 +50,7 @@ final class QuoteService
         $this->db->prepare('INSERT INTO quotes (id, product_id, version, combination_key, values_json, extras_json, quantity, customer_name, customer_email, customer_note, language, price_list_id, price_json, product_name, part_number, options_json, image_sha, message, pdf_sha, token, status, valid_until, created_at, sent_at, accepted_at, edited_at, edited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)')
             ->execute([
                 $id, $q['productId'], $q['version'], $q['key'], json_encode($q['values'], JSON_THROW_ON_ERROR), json_encode($q['extras'], JSON_THROW_ON_ERROR),
-                $q['quantity'], $q['name'], $q['email'], $q['note'] === '' ? null : $q['note'], $q['language'], $q['priceListId'],
+                $q['quantity'], $q['name'], $q['email'], $q['note'] === '' ? null : $q['note'], $row['language'], $q['priceListId'],
                 $row['price_json'], $q['productName'], $q['partNumber'], $row['options_json'], $row['image_sha'], $this->renderPdf($row, gmdate('Y-m-d')),
                 $row['token'], 'requested', $validUntil, Db::now(),
             ]);
@@ -65,9 +67,10 @@ final class QuoteService
             }
         }
         $row = $this->row($id);
+        $h = $this->handlerText();
         $this->notifyHandler($row, $status === 'sent'
-            ? "A quote was emailed to the customer. They can accept it online until $validUntil."
-            : 'This quote has NOT been sent to the customer yet. Check it and send it from the admin page.' . (($q['price']['missing'] ?? []) !== [] ? ' Not priced: ' . implode(', ', $q['price']['missing']) . '.' : ''));
+            ? $h->t('handlerSent', ['date' => $h->date($validUntil)])
+            : $h->t('handlerHeld') . (($q['price']['missing'] ?? []) !== [] ? $h->t('handlerMissing', ['items' => implode(', ', $q['price']['missing'])]) : ''));
         return ['id' => $id, 'status' => $status, 'validUntil' => $validUntil];
     }
 
@@ -83,16 +86,16 @@ final class QuoteService
         }
         $s = $this->settings->all();
         $price = json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR);
-        $from = $s['sellerName'] !== '' ? $s['sellerName'] : 'us';
+        $t = new QuoteText((string) $row['language']);
         $this->mailer->send(new Mail(
             $row['customer_email'],
-            "Your quote {$row['id']}: {$row['product_name']}",
-            "Hello {$row['customer_name']},\n\n"
-            . "Thank you for your interest. Your quote for {$row['quantity']} × {$row['product_name']} is attached: "
-            . Money::format((int) $price['gross'], (string) $price['currency']) . " including VAT, valid until {$row['valid_until']}.\n\n"
-            . ($row['message'] !== null ? "{$row['message']}\n\n" : '')
-            . "To order, accept the quote online:\n" . $this->link($row['id'], $row['token']) . "\n\n"
-            . "Or reply to this email if you have questions.\n\nBest regards,\n$from\n",
+            $t->t('mailSubject', ['id' => $row['id'], 'product' => $row['product_name']]),
+            $t->t('mailBody', [
+                'name' => $row['customer_name'], 'quantity' => $row['quantity'], 'product' => $row['product_name'],
+                'total' => $t->money((int) $price['gross'], (string) $price['currency']), 'date' => $t->date($row['valid_until']),
+                'message' => $row['message'] !== null ? "{$row['message']}\n\n" : '', 'link' => $this->link($row['id'], $row['token']),
+                'seller' => $s['sellerName'] !== '' ? $s['sellerName'] : $t->t('us'),
+            ]),
             [$this->attachment($row)],
             $s['orderHandlerEmail'] !== '' ? $s['orderHandlerEmail'] : ($s['sellerEmail'] ?: null),
         ));
@@ -115,7 +118,7 @@ final class QuoteService
             'productId' => $r['product_id'], 'productName' => $r['product_name'], 'partNumber' => $r['part_number'],
             'options' => json_decode($r['options_json'], true, 64, JSON_THROW_ON_ERROR), 'note' => $r['customer_note'],
             'customerName' => $r['customer_name'], 'customerEmail' => $r['customer_email'], 'quantity' => (int) $r['quantity'],
-            'price' => $price, 'validUntil' => $r['valid_until'], 'message' => $r['message'],
+            'language' => $r['language'], 'price' => $price, 'validUntil' => $r['valid_until'], 'message' => $r['message'],
             'sentAt' => $r['sent_at'], 'acceptedAt' => $r['accepted_at'], 'editedAt' => $r['edited_at'], 'editedBy' => $r['edited_by'],
         ];
     }
@@ -167,7 +170,7 @@ final class QuoteService
         return [
             'id' => $row['id'], 'productName' => $row['product_name'], 'quantity' => (int) $row['quantity'],
             'customerName' => $row['customer_name'], 'status' => $row['status'], 'validUntil' => $row['valid_until'],
-            'expired' => $this->expired($row), 'acceptedAt' => $row['accepted_at'],
+            'expired' => $this->expired($row), 'acceptedAt' => $row['accepted_at'], 'language' => QuoteText::supported((string) $row['language']),
             'currency' => $price['currency'], 'gross' => $price['gross'], 'net' => $price['net'] - $price['discount'], 'vat' => $price['vat'],
         ];
     }
@@ -183,11 +186,12 @@ final class QuoteService
             return $view;
         }
         if ($view['expired']) {
-            throw new \InvalidArgumentException("This quote was valid until {$view['validUntil']}. Ask us for a new one.");
+            $t = new QuoteText($view['language']);
+            throw new \InvalidArgumentException($t->t('expired', ['date' => $t->date($view['validUntil'])]));
         }
         $this->db->prepare("UPDATE quotes SET status = 'accepted', accepted_at = ? WHERE id = ? AND status <> 'accepted'")->execute([Db::now(), $id]);
         $row = $this->row($id);
-        $this->notifyHandler($row, "The customer ACCEPTED this quote online on {$row['accepted_at']} (UTC). Confirm the order to them.", 'Accepted');
+        $this->notifyHandler($row, $this->handlerText()->t('handlerAcceptedText', ['at' => $row['accepted_at']]), 'handlerAccepted');
         return (array) $this->forCustomer($id, $token);
     }
 
@@ -213,7 +217,7 @@ final class QuoteService
             return [
                 'id' => $r['id'], 'createdAt' => $r['created_at'], 'status' => $r['status'], 'expired' => $this->expired($r),
                 'productId' => $r['product_id'], 'productName' => $r['product_name'], 'quantity' => (int) $r['quantity'],
-                'customerName' => $r['customer_name'], 'customerEmail' => $r['customer_email'], 'note' => $r['customer_note'],
+                'customerName' => $r['customer_name'], 'customerEmail' => $r['customer_email'], 'note' => $r['customer_note'], 'language' => $r['language'],
                 'currency' => $price['currency'], 'gross' => $price['gross'], 'missing' => $price['missing'] ?? [],
                 'validUntil' => $r['valid_until'], 'sentAt' => $r['sent_at'], 'acceptedAt' => $r['accepted_at'], 'editedAt' => $r['edited_at'],
             ];
@@ -221,21 +225,25 @@ final class QuoteService
     }
 
     /** @param array<string,mixed> $row */
-    private function notifyHandler(array $row, string $what, string $subjectTag = 'New'): void
+    private function notifyHandler(array $row, string $what, string $subjectTag = 'handlerNew'): void
     {
         $s = $this->settings->all();
         if ($s['orderHandlerEmail'] === '') {
             return;
         }
         $price = json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR);
+        $h = $this->handlerText();
         try {
             $this->mailer->send(new Mail(
                 $s['orderHandlerEmail'],
-                "$subjectTag quote {$row['id']}: {$row['quantity']} × {$row['product_name']}, {$row['customer_name']}",
-                "$what\n\nQuote: {$row['id']}\nCustomer: {$row['customer_name']} <{$row['customer_email']}>\n"
-                . "Product: {$row['quantity']} × {$row['product_name']}\nTotal: " . Money::format((int) $price['gross'], (string) $price['currency']) . " incl. VAT\n"
-                . ($row['customer_note'] !== null ? "Message from the customer:\n{$row['customer_note']}\n" : '')
-                . "\nAdmin: " . rtrim($this->baseUrl, '/') . "/admin.html#quotes\n",
+                $h->t('handlerSubject', ['tag' => $h->t($subjectTag), 'id' => $row['id'], 'quantity' => $row['quantity'], 'product' => $row['product_name'], 'customer' => $row['customer_name']]),
+                $h->t('handlerBody', [
+                    'what' => $what, 'id' => $row['id'], 'language' => $h->t(QuoteText::supported((string) $row['language'])),
+                    'customer' => $row['customer_name'], 'email' => $row['customer_email'], 'quantity' => $row['quantity'], 'product' => $row['product_name'],
+                    'total' => $h->money((int) $price['gross'], (string) $price['currency']),
+                    'note' => $row['customer_note'] !== null ? $h->t('handlerNote', ['note' => $row['customer_note']]) : '',
+                    'admin' => rtrim($this->baseUrl, '/') . '/admin.html#quotes',
+                ]),
                 [$this->attachment($row)],
                 $row['customer_email'],
             ));
@@ -247,7 +255,7 @@ final class QuoteService
     /** @param array<string,mixed> $row @return array{name:string,type:string,data:string} */
     private function attachment(array $row): array
     {
-        return ['name' => "quote-{$row['id']}.pdf", 'type' => 'application/pdf', 'data' => (string) file_get_contents($this->files->path($row['pdf_sha']))];
+        return ['name' => (new QuoteText((string) $row['language']))->t('file', ['id' => $row['id']]), 'type' => 'application/pdf', 'data' => (string) file_get_contents($this->files->path($row['pdf_sha']))];
     }
 
     private function link(string $id, string $token): string
@@ -274,14 +282,21 @@ final class QuoteService
             'options' => json_decode($row['options_json'], true, 64, JSON_THROW_ON_ERROR), 'quantity' => (int) $row['quantity'],
             'price' => json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR),
             'image' => $row['image_sha'] === null ? null : (string) file_get_contents($this->files->path($row['image_sha'])),
-            'message' => $row['message'], 'acceptUrl' => $this->link($row['id'], $row['token']),
-        ], $this->seller($this->settings->all())));
+            'message' => $row['message'], 'acceptUrl' => $this->link($row['id'], $row['token']), 'language' => $row['language'],
+        ], $this->seller($this->settings->all(), QuoteText::supported((string) $row['language']))));
     }
 
     /** @param array<string,string> $s @return array<string,string> */
-    private function seller(array $s): array
+    private function seller(array $s, string $language): array
     {
-        return ['name' => $s['sellerName'], 'address' => $s['sellerAddress'], 'email' => $s['sellerEmail'], 'phone' => $s['sellerPhone'], 'vatId' => $s['sellerVatId'], 'terms' => $s['quoteTerms']];
+        // Finnish terms fall back to the main terms when the admin has not written them.
+        $terms = $language === 'fi' && $s['quoteTermsFi'] !== '' ? $s['quoteTermsFi'] : $s['quoteTerms'];
+        return ['name' => $s['sellerName'], 'address' => $s['sellerAddress'], 'email' => $s['sellerEmail'], 'phone' => $s['sellerPhone'], 'vatId' => $s['sellerVatId'], 'terms' => $terms];
+    }
+
+    private function handlerText(): QuoteText
+    {
+        return new QuoteText($this->settings->all()['orderHandlerLanguage']);
     }
 
     /** @return array<string,mixed>|null */

@@ -9,6 +9,7 @@ use Cpq\Core\ManifestError;
 use Cpq\Core\Money;
 use Cpq\Core\Pdf;
 use Cpq\Core\Pricing;
+use Cpq\Core\QuoteText;
 use Cpq\Core\Rules;
 use Cpq\Core\ValueLimits;
 
@@ -179,3 +180,9 @@ throws(fn () => Cpq\Core\QuoteEdit::apply(['lines' => [['label' => 'X', 'unit' =
     InvalidArgumentException::class, 'a discount above the subtotal is refused');
 throws(fn () => Cpq\Core\QuoteEdit::apply($base + ['lines' => [['label' => 'X', 'unit' => 'each', 'factor' => 1, 'unitAmount' => 1.5, 'vatPercent' => 0]]], $stored, '2026-12-13'),
     InvalidArgumentException::class, 'a unit price must be whole minor units');
+
+// Quote language
+$fiText = new QuoteText('fi');
+check(QuoteText::supported('fi-FI') === 'fi' && QuoteText::supported('sv') === 'en', 'quote language falls back to English');
+check($fiText->money(123450, 'EUR') === '1 234,50 €' && $fiText->money(-500, 'SEK') === '-5,00 SEK' && (new QuoteText('en'))->money(123450, 'EUR') === '1 234.50 EUR', 'money per language');
+check($fiText->date('2026-03-05') === '5.3.2026' && $fiText->number(25.5) === '25,5' && $fiText->vatId('FI12345678') === 'ALV-numero FI12345678', 'Finnish dates, numbers, VAT id');

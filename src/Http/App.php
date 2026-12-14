@@ -8,6 +8,7 @@ use Cpq\Core\Configurator;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 use Cpq\Core\ManifestError;
+use Cpq\Core\QuoteText;
 use Cpq\Infra\AdminAuth;
 use Cpq\Infra\FileStore;
 use Cpq\Infra\LabelRepository;
@@ -191,16 +192,17 @@ final class App
     }
 
     /**
-     * Each customer option as "label, value" in English, for the quote PDF.
+     * Each customer option as "label, value" in the quote's language, for the quote PDF.
      * @param array<string,mixed> $values @return list<array{0:string,1:string}>
      */
-    private function describe(Manifest $m, array $values): array
+    private function describe(Manifest $m, array $values, string $lang): array
     {
         $out = [];
-        foreach ($this->publicConfig($m, 'en')['inputs'] as $in) {
+        $t = new QuoteText($lang);
+        foreach ($this->publicConfig($m, $lang)['inputs'] as $in) {
             $v = $values[$in['id']] ?? null;
             $text = match ($in['type']) {
-                'checkbox' => $v ? 'Yes' : 'No',
+                'checkbox' => $t->t($v ? 'yes' : 'no'),
                 'list' => (function () use ($in, $v) {
                     foreach ($in['rows'] as $r) {
                         if ($r['id'] === $v) {
@@ -209,7 +211,7 @@ final class App
                     }
                     return (string) $v;
                 })(),
-                default => Configurator::number((float) $v) . (isset($in['unit']) ? ' ' . $in['unit'] : ''),
+                default => $t->number((float) $v) . (isset($in['unit']) ? ' ' . $in['unit'] : ''),
             };
             $out[] = [(string) $in['label'], $text];
         }
@@ -258,13 +260,15 @@ final class App
             return Response::json(['error' => 'This configuration cannot be quoted.', 'messages' => $checked['messages']], 422);
         }
         $quantity = max(1, min(100000, (int) ($req['quantity'] ?? 1)));
+        // Labels are keyed by base language (fi), browsers send fi-FI.
+        $lang = strtolower(substr((string) ($req['language'] ?? $this->config['defaultLanguage'] ?? 'en'), 0, 2));
         $created = $this->quotes->create([
             'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '',
             'values' => $checked['values'], 'extras' => $checked['extras'], 'quantity' => $quantity,
             'name' => mb_substr($name, 0, 255), 'email' => $email, 'note' => mb_substr(trim((string) ($req['note'] ?? '')), 0, 4000),
-            'language' => (string) ($req['language'] ?? 'en'), 'priceListId' => (string) ($this->config['priceList'] ?? 'default'),
-            'price' => $checked['price'], 'productName' => (string) $this->publicConfig($m, 'en')['product']['name'],
-            'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values']),
+            'language' => $lang, 'priceListId' => (string) ($this->config['priceList'] ?? 'default'),
+            'price' => $checked['price'], 'productName' => (string) $this->publicConfig($m, $lang)['product']['name'],
+            'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values'], $lang),
             'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')),
         ]);
         return Response::json($created + ['price' => $checked['price']], 201);

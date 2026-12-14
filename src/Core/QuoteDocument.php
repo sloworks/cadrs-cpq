@@ -4,12 +4,12 @@ declare(strict_types=1);
 namespace Cpq\Core;
 
 /**
- * Lays out the customer's quote as a PDF, in English.
+ * Lays out the customer's quote as a PDF, in the quote's language (QuoteText).
  *
  * $q keys:
  *   number, date, validUntil (Y-m-d), customerName, customerEmail,
  *   productName, partNumber?, options: list<array{0:string,1:string}>, quantity,
- *   price: Pricing::quote() result plus currency, acceptUrl?, image? (JPEG bytes), message? (from the order handler)
+ *   price: Pricing::quote() result plus currency, acceptUrl?, image? (JPEG bytes), message? (from the order handler), language? (default en)
  * $seller keys: name, address, email, phone, vatId, terms (all optional strings)
  */
 final class QuoteDocument
@@ -20,17 +20,19 @@ final class QuoteDocument
 
     private Pdf $pdf;
     private float $y = 0;
+    private QuoteText $t;
 
     /** @param array<string,mixed> $q @param array<string,string> $seller */
     public static function render(array $q, array $seller): string
     {
-        $doc = new self();
+        $doc = new self(new QuoteText((string) ($q['language'] ?? 'en')));
         $doc->build($q, $seller);
         return $doc->pdf->output();
     }
 
-    private function __construct()
+    private function __construct(QuoteText $t)
     {
+        $this->t = $t;
         $this->pdf = new Pdf();
         $this->pdf->addPage();
         $this->y = 50;
@@ -40,25 +42,26 @@ final class QuoteDocument
     private function build(array $q, array $seller): void
     {
         $p = $this->pdf;
+        $t = $this->t;
         $cur = (string) $q['price']['currency'];
 
         $p->text(self::LEFT, $this->y, $seller['name'] ?? '', 15, true);
-        $p->textRight(self::RIGHT, $this->y, 'Quote', 20, true);
+        $p->textRight(self::RIGHT, $this->y, $t->t('quote'), 20, true);
         $top = $this->y + 16;
         $this->y = $top;
-        foreach (array_filter(array_merge(preg_split('/\R/', $seller['address'] ?? '') ?: [], [$seller['email'] ?? '', $seller['phone'] ?? '', ($seller['vatId'] ?? '') !== '' ? 'VAT ID ' . $seller['vatId'] : ''])) as $l) {
+        foreach (array_filter(array_merge(preg_split('/\R/', $seller['address'] ?? '') ?: [], [$seller['email'] ?? '', $seller['phone'] ?? '', ($seller['vatId'] ?? '') !== '' ? $t->vatId($seller['vatId']) : ''])) as $l) {
             $p->text(self::LEFT, $this->y, $l, 9, false, 0.35);
             $this->y += 12;
         }
         $ry = $top;
-        foreach ([['Quote no.', $q['number']], ['Date', $q['date']], ['Valid until', $q['validUntil']]] as [$k, $v]) {
+        foreach ([[$t->t('quoteNo'), $q['number']], [$t->t('date'), $t->date((string) $q['date'])], [$t->t('validUntil'), $t->date((string) $q['validUntil'])]] as [$k, $v]) {
             $p->text(400, $ry, $k, 9, false, 0.35);
             $p->textRight(self::RIGHT, $ry, (string) $v, 9);
             $ry += 12;
         }
         $this->y = max($this->y, $ry) + 14;
 
-        $p->text(self::LEFT, $this->y, 'For', 9, false, 0.35);
+        $p->text(self::LEFT, $this->y, $t->t('for'), 9, false, 0.35);
         $p->text(self::LEFT + 40, $this->y, (string) $q['customerName'], 10, true);
         $this->y += 12;
         $p->text(self::LEFT + 40, $this->y, (string) $q['customerEmail'], 9);
@@ -79,7 +82,7 @@ final class QuoteDocument
             $this->y += 6;
         }
 
-        $this->heading('Configuration');
+        $this->heading($t->t('configuration'));
         foreach ($q['options'] as [$label, $value]) {
             $this->need(14);
             $p->text(self::LEFT, $this->y, (string) $label, 9.5, false, 0.35);
@@ -87,18 +90,18 @@ final class QuoteDocument
             $this->y += 14;
         }
         $this->need(14);
-        $p->text(self::LEFT, $this->y, 'Quantity', 9.5, false, 0.35);
+        $p->text(self::LEFT, $this->y, $t->t('quantity'), 9.5, false, 0.35);
         $p->text(220, $this->y, (string) $q['quantity'], 9.5);
         $this->y += 20;
 
-        $this->heading('Price');
+        $this->heading($t->t('price'));
         // Right edges of the number columns.
         [$qtyR, $unitR, $vatR] = [310.0, 395.0, 445.0];
-        $p->text(self::LEFT, $this->y, 'Item', 8.5, true, 0.35);
-        $p->textRight($qtyR, $this->y, 'Quantity', 8.5, true, 0.35);
-        $p->textRight($unitR, $this->y, 'Unit price', 8.5, true, 0.35);
-        $p->textRight($vatR, $this->y, 'VAT', 8.5, true, 0.35);
-        $p->textRight(self::RIGHT, $this->y, 'Amount', 8.5, true, 0.35);
+        $p->text(self::LEFT, $this->y, $t->t('item'), 8.5, true, 0.35);
+        $p->textRight($qtyR, $this->y, $t->t('quantity'), 8.5, true, 0.35);
+        $p->textRight($unitR, $this->y, $t->t('unitPrice'), 8.5, true, 0.35);
+        $p->textRight($vatR, $this->y, $t->t('vat'), 8.5, true, 0.35);
+        $p->textRight(self::RIGHT, $this->y, $t->t('amount'), 8.5, true, 0.35);
         $this->y += 5;
         $p->line(self::LEFT, $this->y, self::RIGHT, $this->y);
         $this->y += 12;
@@ -106,12 +109,12 @@ final class QuoteDocument
             $label = $p->wrap((string) $l['label'], 200, 9.5);
             $this->need(13 * count($label));
             $qty = (float) $l['factor'] * ($l['unit'] === 'order' ? 1 : (int) $q['quantity']);
-            $p->textRight($qtyR, $this->y, Configurator::number(round($qty, 2)) . match ((string) $l['unit']) { 'm2' => ' m²', default => ' pcs' }, 9.5);
-            $p->textRight($unitR, $this->y, Money::format((int) $l['unitAmount'], $cur), 9.5);
-            $p->textRight($vatR, $this->y, Configurator::number((float) $l['vatPercent']) . ' %', 9.5);
-            $p->textRight(self::RIGHT, $this->y, Money::format((int) $l['net'], $cur), 9.5);
-            foreach ($label as $t) {
-                $p->text(self::LEFT, $this->y, $t, 9.5);
+            $p->textRight($qtyR, $this->y, $t->number(round($qty, 2)) . ((string) $l['unit'] === 'm2' ? ' m²' : ' ' . $t->t('pcs')), 9.5);
+            $p->textRight($unitR, $this->y, $t->money((int) $l['unitAmount'], $cur), 9.5);
+            $p->textRight($vatR, $this->y, $t->number((float) $l['vatPercent']) . ' %', 9.5);
+            $p->textRight(self::RIGHT, $this->y, $t->money((int) $l['net'], $cur), 9.5);
+            foreach ($label as $part) {
+                $p->text(self::LEFT, $this->y, $part, 9.5);
                 $this->y += 13;
             }
         }
@@ -119,37 +122,37 @@ final class QuoteDocument
         $this->y += 6;
 
         $price = $q['price'];
-        $totals = [['Subtotal', $price['net']]];
+        $totals = [[$t->t('subtotal'), $price['net']]];
         if ($price['discount'] > 0) {
-            $totals[] = ['Discount', -$price['discount']];
+            $totals[] = [$t->t('discount'), -$price['discount']];
         }
-        $totals[] = ['Total excluding VAT', $price['net'] - $price['discount']];
-        $totals[] = ['VAT', $price['vat']];
+        $totals[] = [$t->t('totalExVat'), $price['net'] - $price['discount']];
+        $totals[] = [$t->t('vat'), $price['vat']];
         $this->need(16 * count($totals) + 24);
         foreach ($totals as [$k, $v]) {
             $p->text(330, $this->y, $k, 9.5, false, 0.35);
-            $p->textRight(self::RIGHT, $this->y, Money::format((int) $v, $cur), 9.5);
+            $p->textRight(self::RIGHT, $this->y, $t->money((int) $v, $cur), 9.5);
             $this->y += 14;
         }
         $this->y += 4;
         $p->box(320, $this->y - 13, self::RIGHT - 315, 20, 0.93);
-        $p->text(330, $this->y, 'Total', 11, true);
-        $p->textRight(self::RIGHT, $this->y, Money::format((int) $price['gross'], $cur), 11, true);
+        $p->text(330, $this->y, $t->t('total'), 11, true);
+        $p->textRight(self::RIGHT, $this->y, $t->money((int) $price['gross'], $cur), 11, true);
         $this->y += 30;
 
         if (($price['missing'] ?? []) !== []) {
-            $this->paragraph('Not priced yet, to be confirmed by us: ' . implode(', ', $price['missing']) . '.', 9.5);
+            $this->paragraph($t->t('missing', ['items' => implode(', ', $price['missing'])]), 9.5);
         }
 
         if (trim((string) ($q['message'] ?? '')) !== '') {
-            $this->heading('Message');
+            $this->heading($t->t('message'));
             $this->paragraph((string) $q['message'], 9.5);
         }
 
         if (($q['acceptUrl'] ?? '') !== '') {
             $this->need(50);
-            $this->heading('Accept');
-            $this->paragraph('To order, accept this quote online by ' . $q['validUntil'] . ', or reply to the email it came with.', 9.5);
+            $this->heading($t->t('accept'));
+            $this->paragraph($t->t('acceptText', ['date' => $t->date((string) $q['validUntil'])]), 9.5);
             $url = (string) $q['acceptUrl'];
             foreach ($p->wrap($url, self::RIGHT - self::LEFT, 9) as $line) {
                 $this->need(12);
@@ -161,7 +164,7 @@ final class QuoteDocument
         }
 
         if (trim($seller['terms'] ?? '') !== '') {
-            $this->heading('Terms');
+            $this->heading($t->t('terms'));
             $this->paragraph((string) $seller['terms'], 8.5, 0.3);
         }
     }

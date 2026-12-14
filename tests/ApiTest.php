@@ -251,6 +251,31 @@ $past = $edit;
 $past['validUntil'] = '2020-01-01';
 check($app->handle('PUT', "/api/admin/quotes/{$q2['id']}", [], $write, json_encode($past))->status === 422, 'valid until cannot be in the past');
 
+// A Finnish customer gets a Finnish PDF and email; the order handler's language is a setting
+check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerLanguage' => 'sv']))->status === 422, 'order handler language is en or fi');
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerLanguage' => 'fi', 'quoteTermsFi' => 'Toimitus 4 viikossa.', 'sellerVatId' => '1234567-8']));
+$mailer->sent = [];
+$q4 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'name' => 'Maija', 'email' => 'maija@example.com',
+    'note' => 'Toimitus perjantaina', 'language' => 'fi-FI'])));
+[$fiCustomer, $fiHandler] = $mailer->sent + [null, null];
+$fiPdf = $fiCustomer?->attachments[0]['data'] ?? '';
+preg_match_all('#/FlateDecode >>\nstream\n(.*?)\nendstream#s', $fiPdf, $streams);
+$text4 = implode('', array_map(fn ($z) => (string) @gzuncompress($z), $streams[1]));
+$win = fn (string $s) => '(' . iconv('UTF-8', 'Windows-1252', $s) . ') Tj';
+$fiTotal = number_format($q4['price']['gross'] / 100, 2, ',', ' ') . ' SEK';
+check($fiCustomer?->subject === "Tarjouksesi {$q4['id']}: Pöytä" && str_contains($fiCustomer->text, "Hei Maija,") && str_contains($fiCustomer->text, "$fiTotal sis. ALV")
+    && str_contains($fiCustomer->text, 'voimassa ' . date('j.n.Y', strtotime($q4['validUntil'])) . ' asti') && $fiCustomer->attachments[0]['name'] === "tarjous-{$q4['id']}.pdf", 'Finnish customer email');
+check(str_contains($text4, $win('Tarjous')) && str_contains($text4, $win('Päiväys')) && str_contains($text4, $win('Y-tunnus 1234567-8')) && str_contains($text4, $win('Pöydän pituus'))
+    && str_contains($text4, $win('À-hinta')) && str_contains($text4, $win('Toimitus 4 viikossa.')) && str_contains($text4, $win($fiTotal)) && !str_contains($text4, '(Unit price) Tj'), 'Finnish PDF: words, labels, terms and money');
+check($fiHandler?->to === 'orders@shop.test' && str_starts_with($fiHandler->subject, "Uusi tarjous {$q4['id']}: 2 × Pöytä, Maija") && str_contains($fiHandler->text, "Tarjous: {$q4['id']} (suomi)")
+    && str_contains($fiHandler->text, "Asiakkaan viesti:\nToimitus perjantaina"), 'Finnish order handler email');
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerLanguage' => 'en']));
+preg_match('#t=(\w+)#', $fiCustomer?->text ?? '', $lm4);
+check($json($app->handle('GET', "/api/quotes/{$q4['id']}", ['t' => $lm4[1] ?? ''], [], ''))['language'] === 'fi', 'the accept page knows the language');
+$mailer->sent = [];
+$app->handle('POST', "/api/quotes/{$q4['id']}/accept", [], [], json_encode(['t' => $lm4[1] ?? '']));
+check(str_starts_with($mailer->sent[0]->subject ?? '', 'Accepted quote') && str_contains($mailer->sent[0]->text, '(Finnish)'), 'order handler email in English names the quote language');
+
 check($app->handle('POST', '/api/admin/logout', [], $session, '')->status === 200 && $app->handle('GET', '/api/admin/products', [], $session, '')->status === 401, 'sign out ends the session');
 
 exec('rm -rf ' . escapeshellarg($pkg) . ' ' . escapeshellarg($store));

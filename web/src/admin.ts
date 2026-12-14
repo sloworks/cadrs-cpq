@@ -25,7 +25,7 @@ const admin = <T>(method: string, path: string, body?: unknown) =>
 interface Me { signedIn: boolean; email: string | null; needsSetup: boolean; priceListId: string }
 interface Quote {
   id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productName: string; quantity: number;
-  customerName: string; customerEmail: string; note: string | null; currency: string; gross: number; missing: string[];
+  customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
   validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null;
 }
 type Unit = 'each' | 'm2' | 'fixed' | 'order';
@@ -33,7 +33,7 @@ interface QuoteLine { code: string; label: string; unit: Unit; factor: number; u
 interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number }
 interface QuoteDetail {
   id: string; status: Quote['status']; expired: boolean; createdAt: string; productId: string; productName: string; partNumber: string | null;
-  options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; price: QuotePrice;
+  options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; language: string; price: QuotePrice;
   validUntil: string; message: string | null; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; editedBy: string | null;
 }
 interface LabelItem { target: string; what: string; package: Record<string, string>; edits: Record<string, string> }
@@ -130,7 +130,7 @@ async function quotesPage(main: HTMLElement): Promise<void> {
     }
     return el('tr', { class: q.status },
       el('td', {}, q.createdAt.slice(0, 16).replace('T', ' ')),
-      el('td', {}, q.id),
+      el('td', {}, q.id, el('div', { class: 'hint' }, LANGUAGES[q.language] ?? q.language)),
       el('td', {}, q.customerName, el('br'), el('a', { href: `mailto:${q.customerEmail}` }, q.customerEmail), ...(q.note ? [el('div', { class: 'note' }, q.note)] : [])),
       el('td', {}, `${q.quantity} × ${q.productName}`),
       el('td', { class: 'n' }, money(q.gross, q.currency), ...(q.missing.length ? [el('div', { class: 'error' }, `Not priced: ${q.missing.join(', ')}`)] : [])),
@@ -141,6 +141,8 @@ async function quotesPage(main: HTMLElement): Promise<void> {
     ? el('table', {}, el('thead', {}, el('tr', {}, ...['Date (UTC)', 'Quote', 'Customer', 'Product', 'Total', 'Status', ''].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows))
     : el('p', {}, 'No quotes yet.'));
 }
+
+const LANGUAGES: Record<string, string> = { en: 'English', fi: 'Finnish' };
 
 const UNITS: [Unit, string][] = [['each', 'pcs per product'], ['m2', 'm² per product'], ['fixed', 'once per product'], ['order', 'once per order']];
 
@@ -231,7 +233,7 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
   const form = el('form', { class: 'quote-edit' },
     back,
     el('h1', {}, `Quote ${q.id}`),
-    el('p', { class: 'hint' }, `Requested ${q.createdAt.slice(0, 16).replace('T', ' ')} UTC. `,
+    el('p', { class: 'hint' }, `Requested ${q.createdAt.slice(0, 16).replace('T', ' ')} UTC, in ${LANGUAGES[q.language] ?? q.language}. `,
       q.status === 'sent' ? `Sent ${q.sentAt?.slice(0, 10)}: saving gives the customer a new accept link, and the one they have stops working. Send it again after saving.` : 'Not sent to the customer yet.',
       ...(q.editedAt ? [` Last edited ${q.editedAt.slice(0, 16).replace('T', ' ')} by ${q.editedBy}.`] : []), ' ',
       el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'Current PDF')),
@@ -494,6 +496,12 @@ async function settingsPage(main: HTMLElement): Promise<void> {
   const field = (key: string, label: string, attrs: Attrs = {}) => el('label', {}, label, input({ name: key, value: s[key] ?? '', ...attrs }));
   const area = (key: string, label: string) => { const t = el('textarea', { name: key, rows: '3' }) as HTMLTextAreaElement; t.value = s[key] ?? ''; return el('label', {}, label, t); };
   const auto = input({ type: 'checkbox', name: 'autoSendQuotes', checked: s.autoSendQuotes === '1' });
+  const select = (key: string, choices: [string, string][], value: string | undefined) => {
+    const box = el('select', { name: key }) as HTMLSelectElement;
+    box.append(...choices.map(([v, label]) => el('option', { value: v }, label)));
+    box.value = value ?? choices[0][0];
+    return box;
+  };
   const form = el('form', { class: 'settings' },
     el('h1', {}, 'Settings'),
     el('h2', {}, 'Seller, on the quote PDF'),
@@ -501,14 +509,16 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     field('sellerPhone', 'Phone'), field('sellerVatId', 'VAT ID'),
     el('h2', {}, 'Quotes'),
     field('orderHandlerEmail', 'Order handler email: gets every quote request and acceptance', { type: 'email' }),
+    el('label', {}, 'Order handler email language', select('orderHandlerLanguage', [['en', 'English'], ['fi', 'Finnish']], s.orderHandlerLanguage)),
     field('quoteValidDays', 'Valid for (days)', { type: 'number', min: '1' }),
     el('label', { class: 'check' }, auto, ' Email the quote to the customer at once (otherwise you check and send it from Quotes; quotes with unpriced items always wait)'),
     area('quoteTerms', 'Terms printed on the quote'),
+    area('quoteTermsFi', 'Terms on Finnish quotes (empty: the terms above)'),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save settings')));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const data: Record<string, string | boolean> = {};
-    for (const f of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[name]')) data[f.name] = f instanceof HTMLInputElement && f.type === 'checkbox' ? f.checked : f.value;
+    for (const f of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[name]')) data[f.name] = f instanceof HTMLInputElement && f.type === 'checkbox' ? f.checked : f.value;
     try { await admin('PUT', '/settings', data); flash(form, 'Settings saved.', true); } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
