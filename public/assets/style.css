@@ -87,3 +87,4 @@ header.top { display: flex; align-items: baseline; justify-content: space-betwee
 .admin-page .owners { display: grid; gap: 6px; margin: 8px 0; }
 .admin-page tr.inactive td { color: #999; }
 .admin-page :disabled { opacity: .55; cursor: default; }
+.viewer .cv-toolbar { padding: 4px 6px; }

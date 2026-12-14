@@ -3,15 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --minify --format=esm --target=es2020 --outdir=../public/assets",
+    "build": "npm run build:cpq && npm run build:viewer",
+    "build:cpq": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --minify --format=esm --target=es2020 --outdir=../public/assets",
+    "build:viewer": "esbuild viewer/src/standalone.ts --bundle --minify --splitting --format=esm --target=es2020 --outdir=../public/assets --entry-names=viewer --chunk-names=viewer-[name]-[hash] && cp viewer/viewer.css ../public/assets/viewer.css && cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs ../public/assets/pdf.worker.min.mjs",
     "watch": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --format=esm --target=es2020 --outdir=../public/assets --watch",
     "typecheck": "tsc --noEmit",
-    "test": "esbuild test/*.test.ts --bundle --platform=node --format=esm --outdir=.test-out --out-extension:.js=.mjs --log-level=warning && node --test .test-out/*.mjs"
+    "test": "esbuild test/*.test.ts viewer/test/*.test.ts --bundle --platform=node --format=esm --outbase=. --outdir=.test-out --out-extension:.js=.mjs --log-level=warning && node --test \".test-out/**/*.test.mjs\""
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "dxf-parser": "^1.1.2",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"

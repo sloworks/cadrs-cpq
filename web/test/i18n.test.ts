@@ -17,7 +17,7 @@ test('every language has en\'s keys, no others, and the same placeholders', () =
 });
 
 test('the pages and the server speak the same languages', () => {
-  const php = readFileSync(new URL('../../src/Core/I18n.php', import.meta.url), 'utf8');
+  const php = readFileSync('../src/Core/I18n.php', 'utf8'); // npm test runs in web/
   const list = /const LANGUAGES = \[([^\]]*)\]/.exec(php)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
   assert.deepEqual(list, Object.keys(FILES));
   for (const lang of Object.keys(FILES)) assert.ok(en[`lang.${lang}` as keyof typeof en], `en names ${lang}`);

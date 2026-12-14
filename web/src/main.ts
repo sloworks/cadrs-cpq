@@ -5,6 +5,7 @@ import { Viewer } from './viewer';
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
 const productId = params.get('product') ?? root.dataset.product ?? 'table-basic';
+// Also sets <html lang>, which the viewer reads its language from.
 const lang = useLanguage(chooseLanguage(root.dataset.lang ?? document.documentElement.lang));
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {

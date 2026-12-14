@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CADrs viewer</title>
+  <link rel="stylesheet" href="assets/viewer.css">
+  <style>
+    html, body { height: 100%; margin: 0; }
+    #viewer { position: relative; height: 100%; }
+    .cv-drop { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 6px; padding: 24px; text-align: center; background: #fafaf8; font: 15px/1.45 system-ui, sans-serif; }
+    .cv-drop[hidden] { display: none; }
+    .cv-drop h1 { margin: 0 0 4px; font-size: 1.6rem; }
+    .cv-drop button { font: inherit; padding: 8px 16px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
+    .cv-drop-msg.error { color: #b42318; }
+    #viewer.dragging::after { content: 'Drop to open'; position: absolute; inset: 8px; z-index: 6; display: flex; align-items: center; justify-content: center;
+      border: 3px dashed #1f6feb; border-radius: 10px; background: rgba(31, 111, 235, .08); font: 600 20px system-ui, sans-serif; color: #1f6feb; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="viewer"></div>
+  <script type="module" src="assets/viewer.js"></script>
+</body>
+</html>

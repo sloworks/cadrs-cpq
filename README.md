@@ -14,13 +14,14 @@ customer accepts it online from the link in the email, or replies to the order h
 | Path | What |
 | --- | --- |
 | `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing, money, quote PDF. No IO. |
-| `src/Infra` | Database, file store by sha256, package upload, price lists, extras, settings, admin sign-in, quotes and email |
+| `src/Infra` | Database, file store by sha256, package upload, price lists, extras, settings, admin sign-in and users, product owners, quotes and email |
 | `src/Http/App.php`, `Response.php` | JSON API (routes are listed at the top of `App.php`) |
 | `src/Lang/`, `web/src/i18n/` | The server's and the pages' words per language (English, Finnish); [docs/languages.md](docs/languages.md) |
 | `src/bootstrap.php` | Class autoloader (no Composer) |
 | `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
-| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js` are built) |
-| `web/src/` | Page sources (TypeScript, three.js), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` 3D view, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
+| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
+| `web/src/` | Page sources (TypeScript), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` the product page's 3D view on the CADrs viewer, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
+| `web/viewer/` | The CADrs viewer, shared by the product page and the standalone `public/viewer.html` ([docs/viewer.md](docs/viewer.md)); its own words in `web/viewer/src/i18n/` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `db/updates/` | Statements to run once on a database made before a change to `schema.sql` |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
@@ -87,7 +88,7 @@ may drop the quotes.
 
 ```sh
 php tests/run.php                       # core logic, the API end to end on SQLite, both languages' keys
-cd web && npx tsc --noEmit && npm test  # the pages' language files
+cd web && npx tsc --noEmit && npm test  # the pages' language files and the viewer
 ```
 
 ## Not built yet
