@@ -6,8 +6,9 @@ import { FileMapSource, sourceFromUrl, ZipSource, type PackageSource } from './s
 import { button, h, viewFromHash, ViewerApp } from './ui';
 
 /**
- * The standalone page: opens a `.cadrs-product` file or folder by drag-and-drop, file picker or
- * `?src=<url>`, DXF drawings on their own, and notes files beside a model. Nothing is uploaded.
+ * The standalone page: opens a `.cadrs-product` file by drag-and-drop, file picker or `?src=<url>`,
+ * DXF drawings on their own, and notes files beside a model. Nothing is uploaded. A dropped unzipped
+ * package folder still opens, for developers, but the page does not offer it.
  */
 const root = document.getElementById('viewer')!;
 const params = new URLSearchParams(location.search);
@@ -32,7 +33,7 @@ const picker = h('input', { type: 'file', accept: '.cadrs-product,.zip,.dxf,.jso
 const message = h('p', 'cv-drop-msg');
 const drop = h('div', 'cv-drop',
   h('h1', {}, 'CADrs viewer'),
-  h('p', {}, 'Drop a .cadrs-product file or its folder here, or a DXF drawing.'),
+  h('p', {}, 'Drop a .cadrs-product file here, or a DXF drawing.'),
   h('p', 'cv-muted', 'Got notes for it? Drop the .notes.json file with it.'),
   button('Choose a file', 'Open a file from this computer', () => picker.click()),
   h('p', 'cv-muted', 'The file is opened in your browser and is not uploaded anywhere.'),
