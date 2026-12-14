@@ -47,9 +47,8 @@ The settings page then shows terms for it, and the admin's label fields get a co
 
 ## Not yet
 
-- The viewer's own panels (`web/viewer/`, on the viewer branch) have their texts in English; its
-  language files follow the same shape in `web/viewer/src/i18n/`, separate from the CPQ's, as the
-  viewer must not import CPQ code.
+- The viewer (`web/viewer/`) has its own language files in `web/viewer/src/i18n/`, separate from
+  the CPQ's as the viewer imports no CPQ code; they come with the viewer branch (PR 20).
 - Rule messages in the package are per language from CADrs (`message: {"en": …, "fi": …}`); the
   admin cannot edit them yet.
 - A quote's language cannot be changed on the admin page.
