@@ -136,7 +136,7 @@ def build(length, width, height, top):
     leg_mass = round(LEG * LEG * (height - t) / 1e9 * 7850 * 0.15, 2)  # hollow section
 
     # The shape of CADrs's get_bom, plus the values the rules drove and, per part id, the custom
-    # properties the pre-build copies: Price code and Area m² are part properties, not BOM columns.
+    # properties the pre-build copies: Price code for CPQ and Area m² are part properties, not BOM columns.
     bom = {
         "properties": {"Part number": f"TBL-{length}-{width}-{height}-{top.upper()}",
                        "Description": f"Table {length} × {width} × {height}, {label.lower()} top"},
@@ -150,12 +150,12 @@ def build(length, width, height, top):
         # Viewer additions (docs/viewer.md) beside the pre-build's price properties.
         "parts": {
             "top": {"name": f"{label} top", "partNumber": f"TOP-{top.upper()}-{length}-{width}", "material": label, "mass": top_mass,
-                    "properties": {"Price code": f"TOP-{top.upper()}", "Area m²": area,
+                    "properties": {"Price code for CPQ": f"TOP-{top.upper()}", "Area m²": area,
                                    "Thickness": {"value": t, "unit": "mm"}, "Finish": "Oiled" if top != "glass" else "Tempered"}},
             **{pid: {"name": f"Leg {i + 1}", "partNumber": f"LEG-{height - t}", "material": "Steel", "mass": leg_mass,
-                     "properties": {"Price code": "LEG", "Profile": f"{LEG} × {LEG} mm tube"}} for i, pid in enumerate(leg_ids)},
+                     "properties": {"Price code for CPQ": "LEG", "Profile": f"{LEG} × {LEG} mm tube"}} for i, pid in enumerate(leg_ids)},
             "frame": {"name": "Frame", "partNumber": f"FRAME-{length}-{width}", "material": "Steel",
-                      "properties": {"Price code": "FRAME"}},
+                      "properties": {"Price code for CPQ": "FRAME"}},
         },
     }
     return model, bom
