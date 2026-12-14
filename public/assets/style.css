@@ -79,3 +79,7 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .admin-page .labels td input { min-width: 16em; }
 .admin-page .quote-edit > button, .admin-page .quote-edit > a { justify-self: start; }
 .admin-page .product h2 button { font-size: .9rem; font-weight: 400; vertical-align: middle; }
+.admin-page .owner-picks { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.admin-page .owners { display: grid; gap: 6px; margin: 8px 0; }
+.admin-page tr.inactive td { color: #999; }
+.admin-page :disabled { opacity: .55; cursor: default; }

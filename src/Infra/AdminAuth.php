@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
-/** Admin accounts and their sessions. The session secret travels in an HttpOnly cookie. */
+/**
+ * Admin accounts and their sessions. The session secret travels in an HttpOnly cookie.
+ * A super admin manages the other accounts; an inactive account cannot sign in (docs/admin-users.md).
+ */
 final class AdminAuth
 {
     public const COOKIE = 'cpq_admin';
@@ -20,25 +23,91 @@ final class AdminAuth
         return $this->db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn() > 0;
     }
 
-    public function addUser(string $email, string $password): void
+    public function addUser(string $email, string $password, bool $super = false): void
     {
-        $email = strtolower(trim($email));
+        $email = self::normalEmail($email);
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException('Enter a valid email address.');
         }
+        self::checkPassword($password);
+        if ($this->user($email) !== null) {
+            throw new \InvalidArgumentException("$email already has an account.");
+        }
+        $this->db->prepare('INSERT INTO admin_users (email, password_hash, failed_logins, locked_until, created_at, is_super, active) VALUES (?, ?, 0, NULL, ?, ?, 1)')
+            ->execute([$email, password_hash($password, PASSWORD_DEFAULT), Db::now(), $super ? 1 : 0]);
+    }
+
+    /** @return array{email:string,super:bool,active:bool,createdAt:string}|null */
+    public function user(string $email): ?array
+    {
+        $q = $this->db->prepare('SELECT email, is_super, active, created_at FROM admin_users WHERE email = ?');
+        $q->execute([self::normalEmail($email)]);
+        $r = $q->fetch();
+        return $r === false ? null : self::row($r);
+    }
+
+    /** @return list<array{email:string,super:bool,active:bool,createdAt:string}> */
+    public function users(): array
+    {
+        return array_map(self::row(...), $this->db->query('SELECT email, is_super, active, created_at FROM admin_users ORDER BY email')->fetchAll());
+    }
+
+    /** Deactivating also ends the user's sessions. */
+    public function setActive(string $email, bool $active): void
+    {
+        $email = self::normalEmail($email);
+        $this->db->prepare('UPDATE admin_users SET active = ? WHERE email = ?')->execute([$active ? 1 : 0, $email]);
+        if (!$active) {
+            $this->db->prepare('DELETE FROM admin_sessions WHERE email = ?')->execute([$email]);
+        }
+    }
+
+    public function setSuper(string $email, bool $super): void
+    {
+        $this->db->prepare('UPDATE admin_users SET is_super = ? WHERE email = ?')->execute([$super ? 1 : 0, self::normalEmail($email)]);
+    }
+
+    /** Sets a new password, unlocks the account and ends its sessions except the one whose secret is $keepToken. */
+    public function setPassword(string $email, string $password, string $keepToken = ''): void
+    {
+        self::checkPassword($password);
+        $email = self::normalEmail($email);
+        $this->db->prepare('UPDATE admin_users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE email = ?')
+            ->execute([password_hash($password, PASSWORD_DEFAULT), $email]);
+        $this->db->prepare('DELETE FROM admin_sessions WHERE email = ? AND token_sha <> ?')->execute([$email, hash('sha256', $keepToken)]);
+    }
+
+    public function passwordMatches(string $email, string $password): bool
+    {
+        $q = $this->db->prepare('SELECT password_hash FROM admin_users WHERE email = ?');
+        $q->execute([self::normalEmail($email)]);
+        $hash = $q->fetchColumn();
+        return $hash !== false && password_verify($password, (string) $hash);
+    }
+
+    private static function checkPassword(string $password): void
+    {
         if (strlen($password) < 12) {
             throw new \InvalidArgumentException('Use a password of at least 12 characters.');
         }
-        $this->db->prepare('DELETE FROM admin_users WHERE email = ?')->execute([$email]);
-        $this->db->prepare('INSERT INTO admin_users (email, password_hash, failed_logins, locked_until, created_at) VALUES (?, ?, 0, NULL, ?)')
-            ->execute([$email, password_hash($password, PASSWORD_DEFAULT), Db::now()]);
+    }
+
+    private static function normalEmail(string $email): string
+    {
+        return strtolower(trim($email));
+    }
+
+    /** @param array<string,mixed> $r @return array{email:string,super:bool,active:bool,createdAt:string} */
+    private static function row(array $r): array
+    {
+        return ['email' => (string) $r['email'], 'super' => (int) $r['is_super'] === 1, 'active' => (int) $r['active'] === 1, 'createdAt' => (string) $r['created_at']];
     }
 
     /** A new session secret, or null when the email and password do not match or the account is locked. */
     public function login(string $email, string $password): ?string
     {
         $email = strtolower(trim($email));
-        $q = $this->db->prepare('SELECT password_hash, failed_logins, locked_until FROM admin_users WHERE email = ?');
+        $q = $this->db->prepare('SELECT password_hash, failed_logins, locked_until FROM admin_users WHERE email = ? AND active = 1');
         $q->execute([$email]);
         $u = $q->fetch();
         if ($u === false) {
@@ -72,7 +141,7 @@ final class AdminAuth
         if ($token === '') {
             return null;
         }
-        $q = $this->db->prepare('SELECT email FROM admin_sessions WHERE token_sha = ? AND expires_at > ?');
+        $q = $this->db->prepare('SELECT s.email FROM admin_sessions s JOIN admin_users u ON u.email = s.email WHERE s.token_sha = ? AND s.expires_at > ? AND u.active = 1');
         $q->execute([hash('sha256', $token), Db::now()]);
         $email = $q->fetchColumn();
         return $email === false ? null : (string) $email;

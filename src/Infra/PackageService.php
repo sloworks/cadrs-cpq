@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
+use Cpq\Core\Bom;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 
@@ -161,6 +162,39 @@ final class PackageService
     {
         $row = $this->versionRow($product, $version);
         return $row === null ? null : Manifest::fromJson($row['manifest_json']);
+    }
+
+    /** Published version, else the newest ready one, else null. */
+    public function currentManifest(string $product): ?Manifest
+    {
+        $m = $this->publishedManifest($product);
+        if ($m !== null) {
+            return $m;
+        }
+        $q = $this->db->prepare("SELECT manifest_json FROM package_versions WHERE product_id = ? AND status = 'ready' ORDER BY created_at DESC, version LIMIT 1");
+        $q->execute([$product]);
+        $json = $q->fetchColumn();
+        return $json === false ? null : Manifest::fromJson((string) $json);
+    }
+
+    /** Price codes of the BOM rows of every combination of the product's current version. @return list<string> */
+    public function priceCodes(string $product): array
+    {
+        $m = $this->currentManifest($product);
+        $codes = [];
+        foreach ($m === null ? [] : $m->builtKeys() as $key) {
+            $file = $this->filePath($m->id(), $m->version(), $m->bomPath($key));
+            if ($file === null || !is_file($file)) {
+                continue;
+            }
+            foreach (Bom::fromCadrs((array) json_decode((string) file_get_contents($file), true, 64, JSON_THROW_ON_ERROR))['bom'] as $row) {
+                $code = (string) ($row['priceCode'] ?? $row['partNumber'] ?? '');
+                if ($code !== '') {
+                    $codes[$code] = true;
+                }
+            }
+        }
+        return array_map('strval', array_keys($codes));
     }
 
     /** Stored file for a path of a ready version, or null. */

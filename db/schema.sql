@@ -120,12 +120,23 @@ CREATE TABLE settings (
   value TEXT        NOT NULL
 );
 
+-- is_super 1: manages users, settings, discounts and shared prices and extras, and edits every product.
+-- active 0: cannot sign in; kept so the products and quote edits that name the user still read.
 CREATE TABLE admin_users (
   email         VARCHAR(255) NOT NULL PRIMARY KEY,
   password_hash VARCHAR(255) NOT NULL,
   failed_logins INT          NOT NULL,
   locked_until  VARCHAR(25)  NULL,
-  created_at    VARCHAR(25)  NOT NULL
+  created_at    VARCHAR(25)  NOT NULL,
+  is_super      SMALLINT     NOT NULL DEFAULT 0,
+  active        SMALLINT     NOT NULL DEFAULT 1
+);
+
+-- Users who may change a product (docs/admin-users.md); everyone else only sees it.
+CREATE TABLE product_owners (
+  product_id VARCHAR(64)  NOT NULL,
+  email      VARCHAR(255) NOT NULL,
+  PRIMARY KEY (product_id, email)
 );
 
 -- token_sha: sha256 of the session cookie's value.

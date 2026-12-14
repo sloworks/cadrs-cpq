@@ -58,8 +58,9 @@ instead; then upload `public/` as it is and leave `$appDir` alone.
    - `baseUrl`: `https://cpq.sloworks.fi`
    - `mail.from`: `'Quotes <quotes@sloworks.fi>'` (name, then the address in `< >`), with an
      address on sloworks.fi, or the hotel's mail server may drop the quotes
-5. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token, then fill
-   in **Settings** and **Prices** and upload a product under **Products**.
+5. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token (a super
+   admin, [admin-users.md](admin-users.md)), then fill in **Settings** and **Prices**, upload a
+   product under **Products**, and add the other admins under **Users**.
 
 ### The admin token and its hash
 

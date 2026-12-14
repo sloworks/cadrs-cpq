@@ -9,13 +9,16 @@ use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
 use Cpq\Core\ManifestError;
 use Cpq\Core\QuoteText;
+use Cpq\Infra\Access;
 use Cpq\Infra\AdminAuth;
 use Cpq\Infra\FileStore;
+use Cpq\Infra\Forbidden;
 use Cpq\Infra\LabelRepository;
 use Cpq\Infra\Mailer;
 use Cpq\Infra\OptionRepository;
 use Cpq\Infra\PackageService;
 use Cpq\Infra\PriceRepository;
+use Cpq\Infra\ProductOwners;
 use Cpq\Infra\QuoteService;
 use Cpq\Infra\SettingsRepository;
 use Cpq\Infra\UploadError;
@@ -33,27 +36,33 @@ use Cpq\Infra\UploadError;
  *   GET  /api/quotes/{id}/pdf?t=<secret>
  *   POST /api/quotes/{id}/accept                    {t}
  * Admin sign-in (no session needed):
- *   GET  /api/admin/me                              {signedIn, email, needsSetup, priceListId}
+ *   GET  /api/admin/me                              {signedIn, email, super, needsSetup, priceListId}
  *   POST /api/admin/setup                           {token, email, password}: the first admin, with the config's admin token
  *   POST /api/admin/login                           {email, password} -> session cookie
  *   POST /api/admin/logout
- * Admin (session cookie plus header X-CPQ-Admin: 1, or Authorization: Bearer <admin token>):
- *   POST /api/admin/packages                        body = product.json with files -> {version, status, needed}
+ * Admin (session cookie plus header X-CPQ-Admin: 1, or Authorization: Bearer <admin token>, which acts as a super admin).
+ * Every signed-in user reads everything; a write answers 403 to a user who may not make it (docs/admin-users.md).
+ *   POST /api/admin/packages[?owners=a@x,b@y]       body = product.json with files -> {version, status, needed}; a new product's owners are the uploader and these
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
  *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
- *   GET  /api/admin/products                        products with their package versions
+ *   GET  /api/admin/products                        products with their package versions, owners and canEdit
+ *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
- *   GET  /api/admin/price-lists/{id}
- *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}
- *   GET  /api/admin/options                         commercial options
- *   PUT  /api/admin/options                         [{code, label, productId?, always?}]
+ *   GET  /api/admin/price-lists/{id}                with canEditList and each line's editable
+ *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}; only changed lines are checked against the user
+ *   GET  /api/admin/options                         commercial options, each with editable
+ *   PUT  /api/admin/options                         [{code, label, productId?, always?}]; only changed extras are checked against the user
  *   GET  /api/admin/settings
- *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults
- *   GET  /api/admin/quotes
+ *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults (super admin)
+ *   GET  /api/admin/users                           [{email, super, active, createdAt}]
+ *   POST /api/admin/users                           {email, password, super?} (super admin)
+ *   PUT  /api/admin/users                           {email, active?, super?, password?} (super admin, not on their own account)
+ *   POST /api/admin/account/password                {current, password}: the signed-in user's own
+ *   GET  /api/admin/quotes                          each with canEdit
  *   GET  /api/admin/quotes/{id}                     the quote with its price lines, for editing
- *   PUT  /api/admin/quotes/{id}                     {quantity, lines, discount, missing, validUntil, message, customerName, customerEmail}
+ *   PUT  /api/admin/quotes/{id}                     (owners of the quote's product) {quantity, lines, discount, missing, validUntil, message, customerName, customerEmail}
  *   GET  /api/admin/quotes/{id}/pdf
  *   POST /api/admin/quotes/{id}/send                email the quote to the customer
  */
@@ -66,6 +75,7 @@ final class App
     private SettingsRepository $settings;
     private AdminAuth $auth;
     private QuoteService $quotes;
+    private ProductOwners $owners;
 
     /** @param array<string,mixed> $config */
     public function __construct(private readonly \PDO $db, private readonly array $config, PackageService $packages, FileStore $files, Mailer $mailer)
@@ -76,6 +86,7 @@ final class App
         $this->options = new OptionRepository($db);
         $this->settings = new SettingsRepository($db);
         $this->auth = new AdminAuth($db);
+        $this->owners = new ProductOwners($db);
         $this->quotes = new QuoteService($db, $files, $mailer, $this->settings, (string) ($config['baseUrl'] ?? ''));
     }
 
@@ -96,7 +107,15 @@ final class App
                 if (!$this->isAdmin($method, $headers)) {
                     return Response::error('Sign in as admin.', 401);
                 }
-                return $this->admin($method, $sub, $body, $bodyFile, $this->auth->session($this->sessionCookie($headers)) ?? 'admin token');
+                $token = $this->sessionCookie($headers);
+                $email = preg_match('/^Bearer\s/', $headers['authorization'] ?? '') === 1 ? null : $this->auth->session($token);
+                $access = new Access($email ?? 'admin token', $email === null || ($this->auth->user($email)['super'] ?? false),
+                    $this->owners, $this->packages, $this->options);
+                try {
+                    return $this->admin($method, $sub, $query, $body, $bodyFile, $access, $email === null ? '' : $token);
+                } catch (Forbidden $e) {
+                    return Response::error($e->getMessage(), 403);
+                }
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body, $headers);
@@ -333,7 +352,8 @@ final class App
         $cookie = $this->sessionCookie($headers);
         if ($method === 'GET' && $path === '/me') {
             $email = $this->auth->session($cookie);
-            return Response::json(['signedIn' => $email !== null, 'email' => $email, 'needsSetup' => !$this->auth->hasUsers(),
+            return Response::json(['signedIn' => $email !== null, 'email' => $email, 'super' => $email !== null && ($this->auth->user($email)['super'] ?? false),
+                'needsSetup' => !$this->auth->hasUsers(),
                 'priceListId' => (string) ($this->config['priceList'] ?? 'default')]);
         }
         if ($method !== 'POST') {
@@ -359,7 +379,7 @@ final class App
             if (!hash_equals($hash, hash('sha256', $typed))) {
                 return Response::error('The setup token does not match adminTokenSha256 in config.php.', 401);
             }
-            $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
+            $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''), true);
         }
         $token = $this->auth->login((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
         if ($token === null) {
@@ -385,16 +405,22 @@ final class App
         return '';
     }
 
-    private function admin(string $method, string $path, string $body, ?string $bodyFile, string $adminEmail): Response
+    /**
+     * @param array<string,string> $query
+     * @param string $token the session secret, "" for the bearer token
+     * @throws Forbidden
+     */
+    private function admin(string $method, string $path, array $query, string $body, ?string $bodyFile, Access $access, string $token): Response
     {
         // The front controller streams PUT bodies to a file; JSON routes read it back.
         if ($body === '' && $bodyFile !== null && !str_contains($path, '/files/') && filesize($bodyFile) < 1_000_000) {
             $body = (string) file_get_contents($bodyFile);
         }
         if ($method === 'POST' && $path === '/packages') {
-            return Response::json($this->packages->startUpload($body));
+            return Response::json($this->startUpload($body, $query, $access));
         }
         if ($method === 'PUT' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/files/(.+)$#', $path, $m)) {
+            $access->product($m[1]);
             $tmp = $bodyFile;
             if ($tmp === null) {
                 $tmp = tempnam(sys_get_temp_dir(), 'cpq');
@@ -409,11 +435,13 @@ final class App
             }
         }
         if ($method === 'POST' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/publish$#', $path, $m)) {
+            $access->product($m[1]);
             $this->packages->publish($m[1], $m[2]);
             return Response::json(['published' => $m[2]]);
         }
         // POST like publish: the DELETE method was never checked on the web hotel.
         if ($method === 'POST' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/delete$#', $path, $m)) {
+            $access->product($m[1]);
             try {
                 return Response::json(['deleted' => $m[2], 'removedFiles' => $this->packages->delete($m[1], $m[2])]);
             } catch (\OutOfBoundsException $e) {
@@ -423,6 +451,7 @@ final class App
             }
         }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
+            $access->product($m[1]);
             $b = $this->jsonBody($body);
             $texts = is_array($b['labels'] ?? null) ? $b['labels'] : [(string) ($b['target'] ?? '') => (string) ($b['text'] ?? '')];
             $this->labels->setMany($m[1], (string) ($b['language'] ?? ''), $texts);
@@ -430,43 +459,89 @@ final class App
         }
         if ($method === 'GET' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
             $labels = $this->labelSheet($m[1]);
-            return $labels === null ? Response::error('This product has no package yet.', 404) : Response::json($labels);
+            return $labels === null ? Response::error('This product has no package yet.', 404) : Response::json($labels + ['canEdit' => $access->canEditProduct($m[1])]);
+        }
+        if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/owners$#', $path, $m)) {
+            if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {
+                return Response::error('Not found.', 404);
+            }
+            $access->product($m[1]);
+            $this->owners->set($m[1], $this->ownerList((array) ($this->jsonBody($body)['owners'] ?? []), false));
+            return Response::json(['owners' => $this->owners->of($m[1])]);
         }
         if ($method === 'GET' && $path === '/products') {
-            return Response::json($this->packages->products());
+            $owners = $this->owners->all();
+            return Response::json(array_map(fn ($p) => $p + ['owners' => $owners[$p['id']] ?? [], 'canEdit' => $access->canEditProduct($p['id'])], $this->packages->products()));
         }
         if ($method === 'GET' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
-            return Response::json($this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []]);
+            $list = $this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []];
+            $list['lines'] = array_map(fn ($l) => $l + ['editable' => $access->canEditPriceCode($l['code'])], $list['lines']);
+            return Response::json($list + ['canEditList' => $access->super]);
+        }
+        if ($method === 'PUT' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
+            $new = $this->jsonBody($body);
+            $this->checkPriceListEdit($this->prices->get($m[1]), $new, $access);
+            $this->prices->save($m[1], $new, (float) ($this->config['defaultVatPercent'] ?? 25.5));
+            return Response::json(['ok' => true]);
         }
         if ($path === '/options' && $method === 'GET') {
-            return Response::json($this->options->all());
+            return Response::json(array_map(fn ($o) => $o + ['editable' => $access->canEditExtra($o['productId'])], $this->options->all()));
         }
         if ($path === '/options' && $method === 'PUT') {
-            $this->options->save(array_values($this->jsonBody($body)));
-            return Response::json($this->options->all());
+            $new = array_values($this->jsonBody($body));
+            $this->checkOptionsEdit($new, $access);
+            $this->options->save($new);
+            return Response::json(array_map(fn ($o) => $o + ['editable' => $access->canEditExtra($o['productId'])], $this->options->all()));
         }
         if ($path === '/settings' && $method === 'GET') {
             return Response::json($this->settings->all() + ['defaultVatPercent' => (float) ($this->config['defaultVatPercent'] ?? 25.5)]);
         }
         if ($path === '/settings' && $method === 'PUT') {
+            $access->super('the settings');
             $this->settings->save($this->jsonBody($body));
             return Response::json($this->settings->all());
         }
+        if ($path === '/users' && $method === 'GET') {
+            return Response::json($this->auth->users());
+        }
+        if ($path === '/users' && $method === 'POST') {
+            $access->super('users');
+            $b = $this->jsonBody($body);
+            $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''), !empty($b['super']));
+            return Response::json($this->auth->users());
+        }
+        if ($path === '/users' && $method === 'PUT') {
+            $access->super('users');
+            return $this->editUser($this->jsonBody($body), $access);
+        }
+        if ($path === '/account/password' && $method === 'POST') {
+            if ($token === '') {
+                return Response::error('The admin token has no password; sign in as a user.', 422);
+            }
+            $b = $this->jsonBody($body);
+            if (!$this->auth->passwordMatches($access->email, (string) ($b['current'] ?? ''))) {
+                return Response::error('Your current password is not right.', 422);
+            }
+            $this->auth->setPassword($access->email, (string) ($b['password'] ?? ''), $token);
+            return Response::json(['ok' => true]);
+        }
         if ($method === 'GET' && $path === '/quotes') {
-            return Response::json($this->quotes->list());
+            return Response::json(array_map(fn ($q) => $q + ['canEdit' => $access->canEditProduct($q['productId'])], $this->quotes->list()));
         }
         if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
             $quote = $this->quotes->forAdmin($m[1]);
-            return $quote === null ? Response::error('Not found.', 404) : Response::json($quote);
+            return $quote === null ? Response::error('Not found.', 404) : Response::json($quote + ['canEdit' => $access->canEditProduct($quote['productId'])]);
         }
         if ($method === 'PUT' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
-            return Response::json($this->quotes->edit($m[1], $this->jsonBody($body), $adminEmail));
+            $this->quoteAccess($m[1], $access);
+            return Response::json($this->quotes->edit($m[1], $this->jsonBody($body), $access->email));
         }
         if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)/pdf$#', $path, $m)) {
             $pdf = $this->quotes->pdf($m[1]);
             return $pdf === null ? Response::error('Not found.', 404) : self::pdf($pdf, $m[1]);
         }
         if ($method === 'POST' && preg_match('#^/quotes/([A-Za-z0-9]+)/send$#', $path, $m)) {
+            $this->quoteAccess($m[1], $access);
             try {
                 $this->quotes->send($m[1]);
             } catch (\RuntimeException $e) {
@@ -474,11 +549,146 @@ final class App
             }
             return Response::json(['ok' => true]);
         }
-        if ($method === 'PUT' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
-            $this->prices->save($m[1], $this->jsonBody($body), (float) ($this->config['defaultVatPercent'] ?? 25.5));
-            return Response::json(['ok' => true]);
-        }
         return Response::error('Not found.', 404);
+    }
+
+    /**
+     * @param array<string,string> $query
+     * @return array<string,mixed>
+     * @throws Forbidden
+     */
+    private function startUpload(string $body, array $query, Access $access): array
+    {
+        $id = Manifest::fromJson(Manifest::canonical($body))->id();
+        $isNew = !in_array($id, array_column($this->packages->products(), 'id'), true);
+        if (!$isNew) {
+            $access->product($id);
+        }
+        $owners = $this->ownerList(array_filter(explode(',', (string) ($query['owners'] ?? '')), fn ($e) => trim($e) !== ''), true);
+        $started = $this->packages->startUpload($body);
+        if ($isNew) {
+            // The uploader owns it too, or a user could not send the files it still needs.
+            $this->owners->set($id, $access->email === 'admin token' ? $owners : array_merge([$access->email], $owners));
+        }
+        return $started;
+    }
+
+    /**
+     * Lowercased emails of existing users.
+     * @param array<mixed> $emails
+     * @return list<string>
+     */
+    private function ownerList(array $emails, bool $mayBeEmpty): array
+    {
+        $out = [];
+        foreach ($emails as $e) {
+            $e = strtolower(trim((string) $e));
+            if ($this->auth->user($e) === null) {
+                throw new \InvalidArgumentException("$e has no admin account.");
+            }
+            $out[] = $e;
+        }
+        if (!$mayBeEmpty && $out === []) {
+            throw new \InvalidArgumentException('A product needs at least one owner.');
+        }
+        return array_values(array_unique($out));
+    }
+
+    /** @throws Forbidden */
+    private function quoteAccess(string $id, Access $access): void
+    {
+        $quote = $this->quotes->forAdmin($id);
+        if ($quote !== null && !$access->canEditProduct($quote['productId'])) {
+            throw new Forbidden("Only the owners of {$quote['productId']} or a super admin can change its quotes.");
+        }
+    }
+
+    /**
+     * @param array<string,mixed>|null $old
+     * @param array<string,mixed> $new
+     * @throws Forbidden
+     */
+    private function checkPriceListEdit(?array $old, array $new, Access $access): void
+    {
+        if ($access->super) {
+            return;
+        }
+        $norm = fn (array $ls) => array_column(array_map(fn ($l) => [
+            'code' => trim((string) ($l['code'] ?? '')), 'label' => (string) ($l['label'] ?? ''), 'amount' => (int) ($l['amount'] ?? 0),
+            'unit' => (string) ($l['unit'] ?? 'each'), 'vat' => round((float) ($l['vatPercent'] ?? -1), 2),
+        ], $ls), null, 'code');
+        $discounts = fn (array $ds) => array_map(fn ($d) => [(string) ($d['label'] ?? ''), isset($d['percent']) ? (float) $d['percent'] : null,
+            isset($d['amount']) ? (int) $d['amount'] : null, (int) ($d['minNet'] ?? 0)], $ds);
+        if ($old === null || (string) ($new['name'] ?? '') !== $old['name'] || ($new['currency'] ?? '') !== $old['currency']
+            || $discounts((array) ($new['discounts'] ?? [])) !== $discounts($old['discounts'])) {
+            throw new Forbidden('Only a super admin can change the price list name, currency or discounts.');
+        }
+        $before = $norm($old['lines']);
+        $after = $norm((array) ($new['lines'] ?? []));
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $code) {
+            $code = (string) $code;
+            if (($before[$code] ?? null) != ($after[$code] ?? null) && !$access->canEditPriceCode($code)) {
+                throw new Forbidden("Price code $code also prices products you do not own; ask a super admin to change it.");
+            }
+        }
+    }
+
+    /**
+     * @param list<mixed> $new
+     * @throws Forbidden
+     */
+    private function checkOptionsEdit(array $new, Access $access): void
+    {
+        if ($access->super) {
+            return;
+        }
+        $key = fn (array $o) => [trim((string) ($o['label'] ?? '')), ($p = trim((string) ($o['productId'] ?? ''))) === '' ? null : $p, !empty($o['always'])];
+        $before = [];
+        foreach ($this->options->all() as $o) {
+            $before[$o['code']] = $o;
+        }
+        $after = [];
+        foreach ($new as $o) {
+            $after[trim((string) (is_array($o) ? ($o['code'] ?? '') : ''))] = is_array($o) ? $o : [];
+        }
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $code) {
+            $code = (string) $code;
+            $b = $before[$code] ?? null;
+            $a = $after[$code] ?? null;
+            if ($b !== null && $a !== null && $key($b) === $key($a)) {
+                continue;
+            }
+            foreach ([$b, $a] as $side) {
+                if ($side !== null && !$access->canEditExtra($key($side)[1])) {
+                    throw new Forbidden("Extra $code is shared or belongs to a product you do not own; ask a super admin to change it.");
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $b
+     */
+    private function editUser(array $b, Access $access): Response
+    {
+        $email = strtolower(trim((string) ($b['email'] ?? '')));
+        if ($this->auth->user($email) === null) {
+            return Response::error('Not found.', 404);
+        }
+        $self = $email === strtolower($access->email);
+        if ($self && ((isset($b['active']) && !$b['active']) || (isset($b['super']) && !$b['super']))) {
+            return Response::error('You cannot deactivate or demote your own account; another super admin can.', 422);
+        }
+        if (isset($b['password']) && $b['password'] !== '') {
+            $this->auth->setPassword($email, (string) $b['password']);
+        }
+        if (isset($b['super'])) {
+            $this->auth->setSuper($email, (bool) $b['super']);
+        }
+        if (isset($b['active'])) {
+            $this->auth->setActive($email, (bool) $b['active']);
+        }
+        return Response::json($this->auth->users());
     }
 
     /**
