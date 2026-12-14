@@ -182,7 +182,9 @@ The shape of CADrs's `get_bom` answer, plus the values the rules drove and the p
 The BOM columns are the studio's manufacturing BOM as it is: price data is not a column.
 
 The CPQ reads labels in camelCase: Part number → `partNumber`, Price code for CPQ → `priceCode`,
-Area m² → `areaM2`. A row's `priceCode` and `areaM2` come from the first of its parts that has the
+Area m² → `areaM2`. Packages built before CADrs renamed the property carry it as Price code; the
+CPQ reads that when Price code for CPQ is missing or empty.
+A row's `priceCode` and `areaM2` come from the first of its parts that has the
 property (a row without part ids uses the parts with its part number), else from the row's cells.
 A property may be plain or `{ "value", "unit" }`. The CPQ prices a row by `priceCode` when it has
 one, otherwise by `partNumber`, so many part numbers can share one price, for example every oak top
