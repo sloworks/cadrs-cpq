@@ -1,0 +1,5 @@
+# Same rules as public/.htaccess, so the check sees what the CPQ will.
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^api/(.*)$ index.php/$1 [L,QSA]
