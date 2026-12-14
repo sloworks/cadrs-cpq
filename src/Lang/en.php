@@ -100,6 +100,21 @@ return [
     'err.messageLength' => 'The message to the customer can be at most 4000 characters.',
     'err.customer' => 'The customer needs a name and a valid email address.',
 
+    // Admin users and product owners (docs/admin-users.md)
+    'err.userExists' => '{email} already has an account.',
+    'err.noUser' => '{email} has no admin account.',
+    'err.noOwner' => 'A product needs at least one owner.',
+    'err.tokenNoPassword' => 'The admin token has no password; sign in as a user.',
+    'err.currentPassword' => 'Your current password is not right.',
+    'err.ownAccount' => 'You cannot deactivate or demote your own account; another super admin can.',
+    'forbid.product' => 'Only the owners of {product} or a super admin can change it.',
+    'forbid.quote' => 'Only the owners of {product} or a super admin can change its quotes.',
+    'forbid.settings' => 'Only a super admin can change the settings.',
+    'forbid.users' => 'Only a super admin can change users.',
+    'forbid.priceList' => 'Only a super admin can change the price list name, currency or discounts.',
+    'forbid.priceCode' => 'Price code {code} also prices products you do not own; ask a super admin to change it.',
+    'forbid.extra' => 'Extra {code} is shared or belongs to a product you do not own; ask a super admin to change it.',
+
     // Package upload
     'upload.size' => 'The file is {size} bytes; the manifest says {expected}.',
     'upload.sha' => 'The file does not match its sha256 in the manifest.',

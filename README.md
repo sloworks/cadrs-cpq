@@ -26,7 +26,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 | `tools/dev-router.php` | Router for `php -S` in local runs |
-| `tests/` | `run.php` runs `CoreTest.php` and `ApiTest.php` |
+| `tests/` | `run.php` runs `CoreTest.php`, `ApiTest.php` and `UsersTest.php` |
 
 ## Run locally
 
@@ -59,15 +59,20 @@ commands), then:
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
    the customer at once or wait for the order handler. The customer's PDF, email and accept page
    are in the language of the configurator page: Finnish or English.
+5. **Users**: a super admin (the first admin) adds users with a password, deactivates them, sets
+   a new password, or makes them super admins. Everyone sees every product; only a product's
+   owners (chosen at upload, changed with **Edit owners**) and super admins change it, its labels,
+   extras, prices only it uses, and its quotes. [docs/admin-users.md](docs/admin-users.md) lists who
+   changes what.
+6. **Quotes**: **Edit** a quote before it goes out: price lines (price an unpriced item, change a
+   price, add a line once per order such as delivery), quantity, discount, validity, the customer's
+   name and email, and a message printed on the PDF and in the email. Saving prints the PDF again;
+   a quote already sent gets a new accept link and waits to be sent again.
 
 Every page has a language switch (English, Suomi); `?lang=fi` in the address picks one too, and
 without either the browser's language is used. Price line, discount and extra labels have a field
 per language on **Prices** and **Extras**; [docs/languages.md](docs/languages.md) has the details
 and how to add a language.
-5. **Quotes**: **Edit** a quote before it goes out: price lines (price an unpriced item, change a
-   price, add a line once per order such as delivery), quantity, discount, validity, the customer's
-   name and email, and a message printed on the PDF and in the email. Saving prints the PDF again;
-   a quote already sent gets a new accept link and waits to be sent again.
 
 The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
 are written as `.eml` files instead of sent.

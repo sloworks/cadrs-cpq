@@ -83,3 +83,7 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 /* Language switch, on every page */
 header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .lang-switch { font: inherit; font-size: .9rem; padding: 2px 6px; border: 1px solid #c9c9c4; border-radius: 6px; background: #fff; }
+.admin-page .owner-picks { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.admin-page .owners { display: grid; gap: 6px; margin: 8px 0; }
+.admin-page tr.inactive td { color: #999; }
+.admin-page :disabled { opacity: .55; cursor: default; }

@@ -94,6 +94,21 @@ return [
     'err.messageLength' => 'Viestissä asiakkaalle voi olla enintään 4000 merkkiä.',
     'err.customer' => 'Asiakkaalla pitää olla nimi ja toimiva sähköpostiosoite.',
 
+    // Admin users and product owners (docs/admin-users.md)
+    'err.userExists' => 'Osoitteella {email} on jo tili.',
+    'err.noUser' => 'Osoitteella {email} ei ole ylläpitäjän tiliä.',
+    'err.noOwner' => 'Tuotteella pitää olla ainakin yksi omistaja.',
+    'err.tokenNoPassword' => 'Ylläpitoavaimella ei ole salasanaa; kirjaudu käyttäjänä.',
+    'err.currentPassword' => 'Nykyinen salasanasi ei ole oikein.',
+    'err.ownAccount' => 'Et voi poistaa käytöstä omaa tiliäsi tai poistaa siltä pääkäyttäjyyttä; toinen pääkäyttäjä voi.',
+    'forbid.product' => 'Vain tuotteen {product} omistajat tai pääkäyttäjä voivat muuttaa sitä.',
+    'forbid.quote' => 'Vain tuotteen {product} omistajat tai pääkäyttäjä voivat muuttaa sen tarjouksia.',
+    'forbid.settings' => 'Vain pääkäyttäjä voi muuttaa asetuksia.',
+    'forbid.users' => 'Vain pääkäyttäjä voi muuttaa käyttäjiä.',
+    'forbid.priceList' => 'Vain pääkäyttäjä voi muuttaa hinnaston nimeä, valuuttaa tai alennuksia.',
+    'forbid.priceCode' => 'Hintakoodi {code} hinnoittelee myös tuotteita, joita et omista; pyydä pääkäyttäjää muuttamaan sitä.',
+    'forbid.extra' => 'Lisävaruste {code} on yhteinen tai kuuluu tuotteelle, jota et omista; pyydä pääkäyttäjää muuttamaan sitä.',
+
     'upload.size' => 'Tiedostossa on {size} tavua; manifestin mukaan {expected}.',
     'upload.sha' => 'Tiedosto ei vastaa manifestissa olevaa sha256:ta.',
     'upload.versionExists' => 'Tuotteen {product} versio {version} on jo olemassa eri manifestilla. Anna uudelle paketille uusi versio.',

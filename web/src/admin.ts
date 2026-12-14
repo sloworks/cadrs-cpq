@@ -2,7 +2,10 @@ import { call } from './api';
 import { chooseLanguage, languageName, languageSwitch, t, useLanguage, type Key } from './i18n';
 import { fromFolder, fromZip, type PackageFiles } from './package-reader';
 
-/** Admin pages: sign-in, quotes (with editing), products (package upload, publish, labels), prices, extras, settings. */
+/**
+ * Admin pages: sign-in, quotes (with editing), products (package upload, publish, labels, owners), prices, extras, settings, users.
+ * Controls a user may not use are disabled; the server checks the same rules (docs/admin-users.md).
+ */
 
 type Attrs = Record<string, string | boolean | undefined>;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string)[]) => {
@@ -23,11 +26,11 @@ const admin = <T>(method: string, path: string, body?: unknown) =>
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
 
-interface Me { signedIn: boolean; email: string | null; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string }
+interface Me { signedIn: boolean; email: string | null; super: boolean; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string }
 interface Quote {
   id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productName: string; quantity: number;
   customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
-  validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null;
+  validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; canEdit: boolean;
 }
 type Unit = 'each' | 'm2' | 'fixed' | 'order';
 interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number }
@@ -35,17 +38,18 @@ interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; 
 interface QuoteDetail {
   id: string; status: Quote['status']; expired: boolean; createdAt: string; productId: string; productName: string; partNumber: string | null;
   options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; language: string; price: QuotePrice;
-  validUntil: string; message: string | null; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; editedBy: string | null;
+  validUntil: string; message: string | null; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; editedBy: string | null; canEdit: boolean;
 }
 interface LabelItem { target: string; kind: 'product' | 'input' | 'row'; parent?: string; package: Record<string, string>; edits: Record<string, string> }
-interface LabelSheet { productId: string; version: string; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
-interface Product { id: string; name: string; published: string | null; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
+interface LabelSheet { productId: string; version: string; canEdit: boolean; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
+interface Product { id: string; name: string; published: string | null; owners: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
-interface PriceLine { code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
+interface PriceLine { code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
 interface Discount { label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
-interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[] }
-interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean }
+interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean }
+interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; editable?: boolean }
+interface User { email: string; super: boolean; active: boolean; createdAt: string }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
 
 const root = document.getElementById('admin')!;
@@ -104,7 +108,13 @@ const pages: Record<string, [Key, (main: HTMLElement) => Promise<void>]> = {
   prices: ['adm.prices', pricesPage],
   extras: ['adm.extras', extrasPage],
   settings: ['adm.settings', settingsPage],
+  users: ['adm.users', usersPage],
 };
+
+/** Disables every field and button in a box, for what the signed-in user may only read. */
+function readOnly(box: HTMLElement): void {
+  box.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input, select, textarea, button').forEach((f) => { f.disabled = true; });
+}
 
 async function route(): Promise<void> {
   const editing = /^#quote\/([A-Za-z0-9]+)$/.exec(location.hash)?.[1];
@@ -112,7 +122,7 @@ async function route(): Promise<void> {
   const signOut = el('button', { type: 'button', class: 'link' }, t('adm.signOut'));
   signOut.addEventListener('click', async () => { await admin('POST', '/logout'); location.reload(); });
   const nav = el('nav', {}, ...Object.entries(pages).map(([k, [label]]) => el('a', { href: `#${k}`, class: k === name ? 'current' : undefined }, t(label))),
-    el('span', { class: 'who' }, me.email ?? ''), signOut, languageSwitch());
+    el('span', { class: 'who' }, `${me.email ?? ''}${me.super ? ` (${t('adm.superAdminLower')})` : ''}`), signOut, languageSwitch());
   const main = el('section', {}, t('adm.loading'));
   root.replaceChildren(nav, main);
   try { await (editing ? quoteEditPage(main, editing) : pages[name][1](main)); } catch (e) { main.replaceChildren(); flash(main, (e as Error).message); }
@@ -124,7 +134,7 @@ async function quotesPage(main: HTMLElement): Promise<void> {
     : q.status === 'sent' ? t('adm.statusSent', { date: q.validUntil }) : t('adm.statusWaiting');
   const rows = quotes.map((q) => {
     const actions = el('td', {}, el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'PDF'));
-    if (q.status !== 'accepted') {
+    if (q.status !== 'accepted' && q.canEdit) {
       actions.append(' ', el('a', { href: `#quote/${q.id}` }, t('adm.edit')));
       const send = el('button', { type: 'button' }, t(q.status === 'sent' ? 'adm.sendAgain' : 'adm.sendToCustomer'));
       send.addEventListener('click', async () => {
@@ -167,6 +177,11 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
   const back = el('a', { href: '#quotes' }, `← ${t('adm.quotes')}`);
   if (q.status === 'accepted') {
     main.replaceChildren(back, el('h1', {}, `${t('adm.quote')} ${q.id}`), el('p', {}, t('adm.acceptedLocked', { date: q.acceptedAt?.slice(0, 10) ?? '' })));
+    return;
+  }
+  if (!q.canEdit) {
+    main.replaceChildren(back, el('h1', {}, `${t('adm.quote')} ${q.id}`), el('p', {}, `${t('adm.quoteNotYours', { product: q.productName })} `,
+      el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'PDF')));
     return;
   }
   const name = input({ value: q.customerName, required: true });
@@ -327,12 +342,36 @@ async function labelsEditor(box: HTMLElement, productId: string, language?: stri
       flash(box, t('adm.labelsSaved'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
+  if (!sheet.canEdit) {
+    readOnly(form);
+    pick.disabled = false;
+  }
+  box.replaceChildren(form);
+}
+
+/** Owners of a product: they and super admins may change it. */
+function ownersEditor(box: HTMLElement, p: Product, users: User[], done: () => void): void {
+  const boxes = users.filter((u) => u.active || p.owners.includes(u.email)).map((u) => {
+    const c = input({ type: 'checkbox', value: u.email, checked: p.owners.includes(u.email) });
+    return el('label', { class: 'check' }, c, ` ${u.email}${u.active ? '' : ` (${t('adm.deactivatedLower')})`}`);
+  });
+  const form = el('form', { class: 'owners' }, el('p', { class: 'hint' }, t('adm.ownersHint')),
+    ...boxes, el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveOwners'))));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await admin('PUT', `/products/${encodeURIComponent(p.id)}/owners`, { owners: [...form.querySelectorAll<HTMLInputElement>('input:checked')].map((c) => c.value) });
+      done();
+    } catch (e) { flash(form, (e as Error).message); }
+  });
   box.replaceChildren(form);
 }
 
 async function productsPage(main: HTMLElement): Promise<void> {
-  const products = await admin<Product[]>('GET', '/products');
+  const [products, users] = await Promise.all([admin<Product[]>('GET', '/products'), admin<User[]>('GET', '/users')]);
   const progress = el('p', { role: 'status' });
+  const owners = el('span', { class: 'owner-picks' }, ...users.filter((u) => u.active && u.email !== me.email).map((u) =>
+    el('label', { class: 'check' }, input({ type: 'checkbox', value: u.email }), ` ${u.email}`)));
   const publish = input({ type: 'checkbox', checked: true });
   const zip = input({ type: 'file', accept: '.cadrs-product,.zip' });
   const folder = input({ type: 'file' });
@@ -341,7 +380,8 @@ async function productsPage(main: HTMLElement): Promise<void> {
     try {
       progress.textContent = t('adm.reading');
       const pkg = await read();
-      const start = await admin<{ product: string; version: string; needed: string[] }>('POST', '/packages', pkg.manifest);
+      const extra = [...owners.querySelectorAll<HTMLInputElement>('input:checked')].map((c) => c.value).join(',');
+      const start = await admin<{ product: string; version: string; needed: string[] }>('POST', `/packages${extra ? `?owners=${encodeURIComponent(extra)}` : ''}`, pkg.manifest);
       const rel = `/packages/${encodeURIComponent(start.product)}/${encodeURIComponent(start.version)}`;
       for (const [i, path] of start.needed.entries()) {
         progress.textContent = t('adm.sending', { n: i + 1, count: start.needed.length, path });
@@ -365,15 +405,20 @@ async function productsPage(main: HTMLElement): Promise<void> {
 
   const list = products.map((p) => {
     const labels = el('div');
-    const editLabels = el('button', { type: 'button' }, t('adm.editLabels'));
+    const editLabels = el('button', { type: 'button' }, t(p.canEdit ? 'adm.editLabels' : 'adm.viewLabels'));
     editLabels.addEventListener('click', () => labelsEditor(labels, p.id).catch((e) => flash(labels, (e as Error).message)));
+    const editOwners = el('button', { type: 'button' }, t('adm.editOwners'));
+    editOwners.addEventListener('click', () => ownersEditor(labels, p, users, () => productsPage(main)));
     return el('div', { class: 'product' },
-      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ', editLabels),
+      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ',
+        editLabels, ' ', p.canEdit ? editOwners : ''),
+      el('p', { class: 'hint' }, t('adm.ownersLine', { owners: p.owners.join(', ') || t('adm.noOwners') }) + (p.canEdit ? '' : ` ${t('adm.cannotChangeProduct')}`)),
       labels,
       el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.version', 'adm.uploadedUtc', 'adm.files', 'adm.size', 'adm.status', ''))),
         el('tbody', {}, ...p.versions.map((v) => {
           const action = el('td', {});
           if (v.version === p.published) action.append(t('adm.published'));
+          else if (!p.canEdit) action.append(v.status === 'ready' ? '' : t('adm.uploading'));
           else if (v.status === 'ready') {
             const b = el('button', { type: 'button' }, t('adm.publish'));
             b.addEventListener('click', async () => {
@@ -381,7 +426,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
             });
             action.append(b);
           } else action.append(t('adm.uploadAgain'));
-          if (v.version !== p.published) {
+          if (v.version !== p.published && p.canEdit) {
             if (v.quotes > 0) action.append(' ', el('span', { class: 'hint' }, t(v.quotes === 1 ? 'adm.keptQuote' : 'adm.keptQuotes', { count: v.quotes })));
             else {
               const d = el('button', { type: 'button' }, t('adm.delete'));
@@ -403,8 +448,9 @@ async function productsPage(main: HTMLElement): Promise<void> {
   main.replaceChildren(el('h1', {}, t('adm.products')),
     el('fieldset', { class: 'upload' }, el('legend', {}, t('adm.uploadLegend')),
       el('label', {}, `${t('adm.packageFile')} `, zip), el('label', {}, `${t('adm.packageFolder')} `, folder),
-      el('label', {}, publish, ` ${t('adm.publishWhenUploaded')}`), progress,
-      el('p', { class: 'hint' }, t('adm.resumeHint'))),
+      el('label', {}, publish, ` ${t('adm.publishWhenUploaded')}`),
+      ...(owners.childElementCount ? [el('div', {}, `${t('adm.alsoOwnedBy')} `, owners)] : []), progress,
+      el('p', { class: 'hint' }, `${t('adm.resumeHint')} ${t('adm.newVersionOwner')}`)),
     ...(list.length ? list : [el('p', {}, t('adm.noProducts'))]));
 }
 
@@ -439,6 +485,10 @@ async function pricesPage(main: HTMLElement): Promise<void> {
       el('td', {}, input({ value: l.amount === undefined ? '' : major(l.amount, list.currency), class: 'n amount', inputmode: 'decimal', required: true })),
       el('td', {}, input({ value: String(l.vatPercent ?? settings.defaultVatPercent ?? 25.5), class: 'n vat', inputmode: 'decimal', size: '5' })),
       removeCell());
+    if (l.editable === false) {
+      readOnly(tr);
+      tr.title = t('adm.priceCodeLocked');
+    }
     linesBody.append(tr);
   };
   const discRow = (d: Partial<Discount> = {}) => {
@@ -452,6 +502,7 @@ async function pricesPage(main: HTMLElement): Promise<void> {
   };
   list.lines.forEach((l) => lineRow(l));
   list.discounts.forEach((d) => discRow(d));
+  const listLocked = list.canEditList === false;
   const addLine = el('button', { type: 'button' }, t('adm.addPriceLine'));
   addLine.addEventListener('click', () => lineRow());
   const addDisc = el('button', { type: 'button' }, t('adm.addDiscount'));
@@ -465,7 +516,12 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     el('h2', {}, t('adm.discounts')),
     el('p', { class: 'hint' }, t('adm.discountsHint')),
     el('table', {}, el('thead', {}, el('tr', {}, ...labelHeads('adm.label'), ...heads('adm.discount', 'adm.minimumOrder', ''))), discBody), addDisc,
+    ...(listLocked ? [el('p', { class: 'hint' }, t('adm.pricesLockedHint'))] : []),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.savePrices'))));
+  if (listLocked) {
+    [name, currency, addDisc].forEach((f) => { f.disabled = true; });
+    readOnly(discBody);
+  }
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
@@ -499,7 +555,11 @@ async function extrasPage(main: HTMLElement): Promise<void> {
   const priced = new Map(prices.lines.map((l) => [l.code, l]));
   const body = el('tbody');
   const row = (x: Partial<Extra> = {}) => {
-    const product = el('select', { class: 'product' }, el('option', { value: '' }, t('adm.allProducts')), ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
+    const locked = x.editable === false;
+    // A user offers an extra only on a product they own; the server refuses the rest.
+    const choices = products.filter((p) => locked || p.canEdit || p.id === x.productId);
+    const product = el('select', { class: 'product' }, ...(me.super || locked ? [el('option', { value: '' }, t('adm.allProducts'))] : []),
+      ...choices.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
     product.value = x.productId ?? '';
     const always = el('select', { class: 'always' }, el('option', { value: '' }, t('adm.customerChooses')), el('option', { value: '1' }, t('adm.alwaysIncluded'))) as HTMLSelectElement;
     always.value = x.always ? '1' : '';
@@ -511,6 +571,7 @@ async function extrasPage(main: HTMLElement): Promise<void> {
       el('td', {}, always),
       el('td', {}, x.code ? (line ? money(line.amount, prices.currency) : el('span', { class: 'error' }, t('adm.noPriceLine'))) : ''),
       removeCell()));
+    if (locked) readOnly(body.lastElementChild as HTMLElement);
   };
   extras.forEach((x) => row(x));
   const add = el('button', { type: 'button' }, t('adm.addExtra'));
@@ -518,6 +579,7 @@ async function extrasPage(main: HTMLElement): Promise<void> {
   const form = el('form', {},
     el('h1', {}, t('adm.extras')),
     el('p', { class: 'hint' }, t('adm.extrasHint')),
+    ...(me.super ? [] : [el('p', { class: 'hint' }, t('adm.extrasOwnerHint'))]),
     el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.labelForCustomer'), ...heads('adm.offeredOn', 'adm.inQuote', 'adm.price', ''))), body), add,
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveExtras'))));
   form.addEventListener('submit', async (ev) => {
@@ -567,7 +629,68 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     for (const f of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[name]')) data[f.name] = f instanceof HTMLInputElement && f.type === 'checkbox' ? f.checked : f.value;
     try { await admin('PUT', '/settings', data); flash(form, t('adm.settingsSaved'), true); } catch (e) { flash(form, (e as Error).message); }
   });
+  if (!me.super) {
+    readOnly(form);
+    form.insertBefore(el('p', { class: 'hint' }, t('adm.settingsLocked')), form.children[1]);
+  }
   main.replaceChildren(form);
+}
+
+async function usersPage(main: HTMLElement): Promise<void> {
+  const users = await admin<User[]>('GET', '/users');
+  const products = await admin<Product[]>('GET', '/products');
+  const owned = (email: string) => products.filter((p) => p.owners.includes(email)).map((p) => p.name);
+  const update = async (body: Record<string, unknown>, done: string) => {
+    try { await admin('PUT', '/users', body); await usersPage(main); flash(main, done, true); } catch (e) { flash(main, (e as Error).message); }
+  };
+  const rows = users.map((u) => {
+    const actions = el('td', {});
+    if (me.super && u.email !== me.email) {
+      const active = el('button', { type: 'button' }, t(u.active ? 'adm.deactivate' : 'adm.activate'));
+      active.addEventListener('click', () => update({ email: u.email, active: !u.active }, t(u.active ? 'adm.userDeactivated' : 'adm.userActivated', { email: u.email })));
+      const sup = el('button', { type: 'button' }, t(u.super ? 'adm.makeUser' : 'adm.makeSuper'));
+      sup.addEventListener('click', () => update({ email: u.email, super: !u.super }, t(u.super ? 'adm.nowUser' : 'adm.nowSuper', { email: u.email })));
+      const reset = el('button', { type: 'button' }, t('adm.setPassword'));
+      reset.addEventListener('click', () => {
+        const pw = input({ type: 'password', autocomplete: 'new-password', minlength: '12', required: true, placeholder: t('adm.atLeast12') });
+        const f = el('form', { class: 'pair' }, pw, el('button', { type: 'submit' }, t('adm.save')));
+        f.addEventListener('submit', (ev) => { ev.preventDefault(); update({ email: u.email, password: pw.value }, t('adm.passwordSetFor', { email: u.email })); });
+        reset.replaceWith(f);
+        pw.focus();
+      });
+      actions.append(active, ' ', sup, ' ', reset);
+    }
+    return el('tr', { class: u.active ? '' : 'inactive' },
+      el('td', {}, u.email), el('td', {}, t(u.super ? 'adm.superAdmin' : 'adm.user')), el('td', {}, t(u.active ? 'adm.active' : 'adm.deactivated')),
+      el('td', {}, owned(u.email).join(', ')), actions);
+  });
+
+  const email = input({ type: 'email', required: true, autocomplete: 'off' });
+  const password = input({ type: 'password', required: true, minlength: '12', autocomplete: 'new-password' });
+  const sup = input({ type: 'checkbox' });
+  const add = el('form', { class: 'settings' }, el('h2', {}, t('adm.addUserTitle')),
+    el('label', {}, t('adm.email'), email), el('label', {}, t('adm.newUserPassword'), password),
+    el('label', { class: 'check' }, sup, ` ${t('adm.superAdminCheck')}`),
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.addUser'))));
+  add.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await admin('POST', '/users', { email: email.value, password: password.value, super: sup.checked }); await usersPage(main); flash(main, t('adm.userAdded', { email: email.value }), true); } catch (e) { flash(add, (e as Error).message); }
+  });
+
+  const current = input({ type: 'password', required: true, autocomplete: 'current-password' });
+  const fresh = input({ type: 'password', required: true, minlength: '12', autocomplete: 'new-password' });
+  const mine = el('form', { class: 'settings' }, el('h2', {}, t('adm.changeMyPassword')),
+    el('label', {}, t('adm.currentPassword'), current), el('label', {}, t('adm.newPasswordMine'), fresh),
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.changePassword'))));
+  mine.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await admin('POST', '/account/password', { current: current.value, password: fresh.value }); current.value = ''; fresh.value = ''; flash(mine, t('adm.passwordChanged'), true); } catch (e) { flash(mine, (e as Error).message); }
+  });
+
+  main.replaceChildren(el('h1', {}, t('adm.users')),
+    el('p', { class: 'hint' }, t('adm.usersHint')),
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.email', 'adm.role', 'adm.status', 'adm.owns', ''))), el('tbody', {}, ...rows)),
+    ...(me.super ? [add] : []), mine);
 }
 
 start().catch((e) => { root.textContent = t('adm.startFailed', { error: (e as Error).message }); });
