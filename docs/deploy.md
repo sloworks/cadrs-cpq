@@ -63,6 +63,24 @@ curl -sI https://cpq.sloworks.fi/config/config.php
 Then ask for a quote on the configurator page and see that the PDF, with its picture, reaches the
 customer's and the order handler's inbox.
 
+## When the page says the request did not reach the CPQ
+
+`/api/...` answered with an HTML page, not the CPQ's JSON, so `api.php` never ran:
+
+```sh
+curl -i https://cpq.sloworks.fi/api/products/table-basic       # JSON (even an error) = fine
+curl -i https://cpq.sloworks.fi/api.php/products/table-basic   # JSON here but not above = the rewrite
+curl -sI https://cpq.sloworks.fi/assets/app.js                 # 200 = the document root is public/
+```
+
+- `public/.htaccess` missing: FTP programs often skip files starting with a dot.
+- The subdomain's root is not `public/`, so `.htaccess` and `api.php` are one folder too deep.
+- The root sits inside `public_html/` and the CPQ's `.htaccess` is missing: WordPress's
+  `.htaccess` above it then answers with its 404 page.
+
+A JSON `No published product with this id.` instead means the page asks for `table-basic`; open
+it with `?product=<id>` or publish that product.
+
 ## Updates
 
 Build again, upload `public/assets/` and `src/`, and any other files the change lists. A change

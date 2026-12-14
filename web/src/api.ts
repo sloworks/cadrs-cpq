@@ -51,9 +51,10 @@ export async function call<T>(url: string, init?: RequestInit): Promise<T> {
     data = await res.json();
   } catch {
     // The hotel answers an oversize body with its own HTML page (a 404 from WordPress on sloworks.fi), not the API's JSON.
-    throw new ApiError(res.status === 413 || res.status === 404
+    const large = typeof init?.body === 'string' ? init.body.length > 1_000_000 : init?.body instanceof Blob && init.body.size > 1_000_000;
+    throw new ApiError(res.status === 413 || (res.status === 404 && large)
       ? `The server refused the request (HTTP ${res.status}); it may be too large.`
-      : `The server sent an unexpected reply (HTTP ${res.status}).`, res.status, true);
+      : `${url} did not reach the CPQ (HTTP ${res.status}, not its JSON); check that public/.htaccess is in the document root (docs/deploy.md).`, res.status, true);
   }
   if (!res.ok) throw new ApiError(data?.error ?? `HTTP ${res.status}`, res.status, false, data);
   return data as T;
