@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
+use Cpq\Core\UserError;
+
 final class LabelRepository
 {
     public function __construct(private readonly \PDO $db)
@@ -34,14 +36,14 @@ final class LabelRepository
     public function setMany(string $product, string $language, array $texts): void
     {
         if (!preg_match('/^[a-z]{2}(-[A-Z]{2})?$/', $language)) {
-            throw new \InvalidArgumentException("Language $language is not a code like en or fi.");
+            throw new UserError('err.language', ['language' => $language]);
         }
         foreach ($texts as $target => $text) {
             if (!preg_match('/^(product|input:[A-Za-z0-9_-]+|row:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+)$/', (string) $target)) {
-                throw new \InvalidArgumentException("Bad label target $target.");
+                throw new UserError('err.labelTarget', ['target' => (string) $target]);
             }
             if (!is_string($text) || mb_strlen(trim($text)) > 255) {
-                throw new \InvalidArgumentException('A label can be at most 255 characters.');
+                throw new UserError('err.labelLength');
             }
         }
         $this->db->beginTransaction();

@@ -5,7 +5,8 @@
   "scripts": {
     "build": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --minify --format=esm --target=es2020 --outdir=../public/assets",
     "watch": "esbuild app=src/main.ts admin=src/admin.ts quote=src/quote.ts --bundle --format=esm --target=es2020 --outdir=../public/assets --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild test/*.test.ts --bundle --platform=node --format=esm --outdir=.test-out --out-extension:.js=.mjs --log-level=warning && node --test .test-out/*.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

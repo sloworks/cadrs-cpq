@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cpq\Core;
 
-final class ManifestError extends \RuntimeException
+/** A package whose product.json the CPQ cannot use. */
+final class ManifestError extends UserError
 {
 }

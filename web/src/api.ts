@@ -1,3 +1,5 @@
+import { language, t } from './i18n';
+
 export interface Row { id: string; label: string }
 export interface Input {
   id: string; label: string; type: 'value' | 'list' | 'checkbox';
@@ -44,8 +46,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Fetches the API's JSON; the server answers refusals in the page's language (Accept-Language). */
 export async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const headers = new Headers(init?.headers);
+  headers.set('Accept-Language', language());
+  const res = await fetch(url, { ...init, headers });
   let data: { error?: string } | undefined;
   try {
     data = await res.json();
@@ -53,8 +58,8 @@ export async function call<T>(url: string, init?: RequestInit): Promise<T> {
     // The hotel answers an oversize body with its own HTML page (a 404 from WordPress on sloworks.fi), not the API's JSON.
     const large = typeof init?.body === 'string' ? init.body.length > 1_000_000 : init?.body instanceof Blob && init.body.size > 1_000_000;
     throw new ApiError(res.status === 413 || (res.status === 404 && large)
-      ? `The server refused the request (HTTP ${res.status}); it may be too large.`
-      : `${url} did not reach the CPQ (HTTP ${res.status}, not its JSON); check that public/.htaccess is in the document root (docs/deploy.md).`, res.status, true);
+      ? t('api.tooLarge', { status: res.status })
+      : t('api.notReached', { url, status: res.status }), res.status, true);
   }
   if (!res.ok) throw new ApiError(data?.error ?? `HTTP ${res.status}`, res.status, false, data);
   return data as T;

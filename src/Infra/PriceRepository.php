@@ -3,16 +3,22 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
+use Cpq\Core\Labels;
 use Cpq\Core\Pricing;
+use Cpq\Core\UserError;
 
+/**
+ * Price lists. Line and discount labels are per language: `label` holds the default language's text and
+ * `labels_json` every language's, so a list saved before languages still reads.
+ */
 final class PriceRepository
 {
-    public function __construct(private readonly \PDO $db)
+    public function __construct(private readonly \PDO $db, private readonly string $defaultLanguage = 'en')
     {
     }
 
-    /** @return array{currency:string,pricing:Pricing}|null */
-    public function load(string $priceListId, float $defaultVat): ?array
+    /** Prices with labels in $lang (else the default language's). @return array{currency:string,pricing:Pricing}|null */
+    public function load(string $priceListId, float $defaultVat, string $lang = 'en'): ?array
     {
         $q = $this->db->prepare('SELECT currency FROM price_lists WHERE id = ?');
         $q->execute([$priceListId]);
@@ -21,16 +27,17 @@ final class PriceRepository
             return null;
         }
         $lines = [];
-        $q = $this->db->prepare('SELECT code, label, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ?');
+        $q = $this->db->prepare('SELECT code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ?');
         $q->execute([$priceListId]);
         foreach ($q->fetchAll() as $r) {
-            $lines[$r['code']] = ['amount' => (int) $r['amount'], 'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent'], 'label' => $r['label'] ?? $r['code']];
+            $lines[$r['code']] = ['amount' => (int) $r['amount'], 'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent'],
+                'label' => Labels::pick($this->labels($r), $lang, $this->defaultLanguage) ?? $r['code']];
         }
         $discounts = [];
-        $q = $this->db->prepare('SELECT label, percent, amount, min_net FROM discounts WHERE price_list_id = ?');
+        $q = $this->db->prepare('SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ?');
         $q->execute([$priceListId]);
         foreach ($q->fetchAll() as $r) {
-            $d = ['minNet' => (int) $r['min_net'], 'label' => $r['label']];
+            $d = ['minNet' => (int) $r['min_net'], 'label' => Labels::pick($this->labels($r), $lang, $this->defaultLanguage)];
             if ($r['percent'] !== null) {
                 $d['percent'] = (float) $r['percent'];
             } else {
@@ -50,12 +57,13 @@ final class PriceRepository
         if ($list === false) {
             return null;
         }
-        $q = $this->db->prepare('SELECT code, label, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ? ORDER BY code');
+        $q = $this->db->prepare('SELECT code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ? ORDER BY code');
         $q->execute([$id]);
-        $lines = array_map(fn ($r) => ['code' => $r['code'], 'label' => $r['label'], 'amount' => (int) $r['amount'], 'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent']], $q->fetchAll());
-        $q = $this->db->prepare('SELECT label, percent, amount, min_net FROM discounts WHERE price_list_id = ? ORDER BY min_net');
+        $lines = array_map(fn ($r) => ['code' => $r['code'], 'label' => $r['label'], 'labels' => (object) $this->labels($r), 'amount' => (int) $r['amount'],
+            'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent']], $q->fetchAll());
+        $q = $this->db->prepare('SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ? ORDER BY min_net');
         $q->execute([$id]);
-        $discounts = array_map(fn ($r) => array_filter(['label' => $r['label'], 'percent' => $r['percent'] === null ? null : (float) $r['percent'],
+        $discounts = array_map(fn ($r) => array_filter(['label' => $r['label'], 'labels' => (object) $this->labels($r), 'percent' => $r['percent'] === null ? null : (float) $r['percent'],
             'amount' => $r['amount'] === null ? null : (int) $r['amount'], 'minNet' => (int) $r['min_net']], fn ($v) => $v !== null), $q->fetchAll());
         return ['id' => $id, 'name' => $list['name'], 'currency' => $list['currency'], 'lines' => $lines, 'discounts' => $discounts];
     }
@@ -67,7 +75,7 @@ final class PriceRepository
     public function save(string $id, array $list, float $defaultVat): void
     {
         if (!preg_match('/^[A-Z]{3}$/', $list['currency'] ?? '')) {
-            throw new \InvalidArgumentException('currency must be a 3-letter code such as EUR.');
+            throw new UserError('err.currency');
         }
         $this->db->beginTransaction();
         try {
@@ -76,38 +84,55 @@ final class PriceRepository
             $this->db->prepare('DELETE FROM price_lists WHERE id = ?')->execute([$id]);
             $this->db->prepare('INSERT INTO price_lists (id, name, currency, valid_from, valid_to) VALUES (?, ?, ?, NULL, NULL)')
                 ->execute([$id, (string) $list['name'], $list['currency']]);
-            $ins = $this->db->prepare('INSERT INTO price_lines (price_list_id, code, label, amount, unit, vat_percent) VALUES (?, ?, ?, ?, ?, ?)');
+            $ins = $this->db->prepare('INSERT INTO price_lines (price_list_id, code, label, labels_json, amount, unit, vat_percent) VALUES (?, ?, ?, ?, ?, ?, ?)');
             $seen = [];
             foreach ($list['lines'] as $l) {
                 $code = trim((string) ($l['code'] ?? ''));
                 $unit = $l['unit'] ?? 'each';
                 $vat = (float) ($l['vatPercent'] ?? $defaultVat);
                 if ($code === '' || isset($seen[$code])) {
-                    throw new \InvalidArgumentException($code === '' ? 'A price line has no code.' : "Price code $code is listed twice.");
+                    throw $code === '' ? new UserError('err.lineNoCode') : new UserError('err.codeTwice', ['code' => $code]);
                 }
                 $seen[$code] = true;
                 if (!in_array($unit, ['each', 'm2', 'fixed'], true)) {
-                    throw new \InvalidArgumentException("Unknown unit $unit.");
+                    throw new UserError('err.unit', ['unit' => (string) $unit]);
                 }
                 if ($vat < 0 || $vat > 100) {
-                    throw new \InvalidArgumentException("$code: VAT must be 0 to 100 %.");
+                    throw new UserError('err.codeVat', ['code' => $code]);
                 }
-                $ins->execute([$id, $code, ($l['label'] ?? '') === '' ? null : (string) $l['label'], (int) $l['amount'], $unit, $vat]);
+                [$label, $labels] = $this->typed($l);
+                $ins->execute([$id, $code, $label, $labels, (int) $l['amount'], $unit, $vat]);
             }
-            $ins = $this->db->prepare('INSERT INTO discounts (id, price_list_id, label, percent, amount, min_net) VALUES (?, ?, ?, ?, ?, ?)');
+            $ins = $this->db->prepare('INSERT INTO discounts (id, price_list_id, label, labels_json, percent, amount, min_net) VALUES (?, ?, ?, ?, ?, ?, ?)');
             foreach ($list['discounts'] ?? [] as $d) {
                 if (isset($d['percent']) === isset($d['amount'])) {
-                    throw new \InvalidArgumentException('A discount is either a percent or an amount.');
+                    throw new UserError('err.discountKind');
                 }
                 if (isset($d['percent']) && ($d['percent'] <= 0 || $d['percent'] > 100)) {
-                    throw new \InvalidArgumentException('A discount percent must be above 0 and at most 100.');
+                    throw new UserError('err.discountPercent');
                 }
-                $ins->execute([bin2hex(random_bytes(8)), $id, $d['label'] ?? null, $d['percent'] ?? null, $d['amount'] ?? null, (int) ($d['minNet'] ?? 0)]);
+                [$label, $labels] = $this->typed($d);
+                $ins->execute([bin2hex(random_bytes(8)), $id, $label, $labels, $d['percent'] ?? null, $d['amount'] ?? null, (int) ($d['minNet'] ?? 0)]);
             }
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;
         }
+    }
+
+    /** @param array<string,mixed> $r a row @return array<string,string> language => label */
+    private function labels(array $r): array
+    {
+        return Labels::stored($r['label'] ?? null, $r['labels_json'] ?? null, $this->defaultLanguage);
+    }
+
+    /**
+     * The admin's labels, `labels` by language or a plain `label` in the default language, as the two columns.
+     * @param array<string,mixed> $item @return array{0:?string,1:?string}
+     */
+    private function typed(array $item): array
+    {
+        return Labels::toColumns($item['labels'] ?? $item['label'] ?? null, $this->defaultLanguage);
     }
 }

@@ -336,6 +336,44 @@ check($app->handle('POST', "/api/admin/packages/table-basic/$version/delete", []
 $view = $json($app->handle('GET', '/api/products/table-basic', [], [], ''));
 check($view['product']['version'] === $version, 'the published version still serves');
 
+// Languages: messages follow ?lang= or Accept-Language; price lines and extras have labels per language
+$bad = json_encode(['values' => [], 'name' => 'X', 'email' => 'nope']);
+check(($json($app->handle('POST', '/api/products/table-basic/quotes', [], ['accept-language' => 'fi-FI,fi;q=0.9,en;q=0.8'], $bad))['error'] ?? '') === 'Anna nimesi ja toimiva sähköpostiosoite.', 'a refusal in the page\'s language');
+check(($json($app->handle('POST', '/api/products/table-basic/quotes', ['lang' => 'en'], ['accept-language' => 'fi'], $bad))['error'] ?? '') === 'Enter your name and a valid email address.', '?lang= wins over the header');
+check(($json($app->handle('GET', '/api/products/nope', [], ['accept-language' => 'sv-SE, fi;q=0.5'], ''))['error'] ?? '') === 'Tällä tunnuksella ei ole julkaistua tuotetta.', 'the first supported language of the header');
+$r = $json($app->handle('POST', '/api/products/table-basic/check', ['lang' => 'fi'], [], json_encode(['values' => ['length' => 3000]])));
+check($r['messages'] === ['Pöydän pituus: 3000 mm ei ole sallittu arvo (sallitut: 1200 mm, 1800 mm, 2200 mm).'], 'a limit in Finnish, with the admin\'s Finnish label');
+$r = $json($app->handle('POST', '/api/products/table-basic/check', ['lang' => 'fi'], [], json_encode(['values' => ['length' => 2200, 'width' => 900, 'top' => 'glass']])));
+check($r['messages'] === ['Lasikansia tehdään 1800 mm asti.'], 'a rule\'s own message in Finnish');
+check(str_contains($json($app->handle('PUT', '/api/admin/quotes/NOPE', [], ['accept-language' => 'fi'] + $admin, '{}'))['error'] ?? '', 'Tarjousta ei löydy'), 'an admin refusal in Finnish');
+
+$list = $json($app->handle('GET', '/api/admin/price-lists/default', [], $admin, ''));
+foreach ($list['lines'] as &$line) {
+    if ($line['code'] === 'BASE') {
+        $line['labels'] = ['en' => 'Frame and assembly', 'fi' => 'Runko ja kokoonpano'];
+    }
+    if ($line['code'] === 'DELIVERY') {
+        $line['labels'] = ['en' => 'Delivery to your door', 'fi' => 'Kotiinkuljetus'];
+    }
+}
+unset($line);
+check($app->handle('PUT', '/api/admin/price-lists/default', [], $admin, json_encode($list))->status === 200, 'price list saved with labels per language');
+$back = array_column($json($app->handle('GET', '/api/admin/price-lists/default', [], $admin, ''))['lines'], null, 'code');
+check($back['BASE']['labels'] === ['en' => 'Frame and assembly', 'fi' => 'Runko ja kokoonpano'] && $back['BASE']['label'] === 'Frame and assembly', 'labels read back; label is the default language\'s');
+$lineLabel = fn (string $lang) => array_column($json($app->handle('POST', '/api/products/table-basic/check', ['lang' => $lang], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak']])))['price']['lines'], 'label', 'code')['BASE'] ?? null;
+check($lineLabel('fi') === 'Runko ja kokoonpano' && $lineLabel('en') === 'Frame and assembly', 'the price preview names lines in the page\'s language');
+$app->handle('PUT', '/api/admin/options', [], $admin, json_encode([['code' => 'DELIVERY', 'labels' => ['en' => 'Delivery', 'fi' => 'Toimitus']], ['code' => 'SCREWS', 'label' => 'Screws', 'always' => true]]));
+$opt = fn (string $lang) => array_column($json($app->handle('GET', '/api/products/table-basic', ['lang' => $lang], [], ''))['options'], 'label', 'code');
+check($opt('fi') === ['DELIVERY' => 'Toimitus', 'SCREWS' => 'Screws'] && $opt('en') === ['DELIVERY' => 'Delivery', 'SCREWS' => 'Screws'], 'extras in the page\'s language; one label only serves every language');
+check(array_column($json($app->handle('GET', '/api/admin/options', [], $admin, '')), 'labels', 'code')['DELIVERY'] === ['en' => 'Delivery', 'fi' => 'Toimitus'], 'admin reads extras\' labels per language');
+check($app->handle('PUT', '/api/admin/options', [], $admin, json_encode([['code' => 'X', 'labels' => ['Finnish' => 'x']]]))->status === 422, 'a label language must be a code');
+$q5 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'extras' => ['DELIVERY'], 'name' => 'Matti', 'email' => 'matti@example.com', 'language' => 'fi'])));
+$lines5 = array_column($json($app->handle('GET', "/api/admin/quotes/{$q5['id']}", [], $admin, ''))['price']['lines'], 'label', 'code');
+check($lines5['BASE'] === 'Runko ja kokoonpano' && $lines5['DELIVERY'] === 'Kotiinkuljetus', 'a Finnish quote keeps Finnish line labels, an extra\'s from its price line');
+check(str_contains($app->handle('GET', "/api/admin/quotes/{$q5['id']}/pdf", [], $admin, '')->headers['Content-Disposition'], "tarjous-{$q5['id']}.pdf"), 'the PDF is named in the quote\'s language');
+$me = $json($app->handle('GET', '/api/admin/me', [], [], ''));
+check($me['languages'] === ['en', 'fi'] && $me['defaultLanguage'] === 'en', 'the admin page learns the languages');
+
 check($app->handle('POST', '/api/admin/logout', [], $session, '')->status === 200 && $app->handle('GET', '/api/admin/products', [], $session, '')->status === 401, 'sign out ends the session');
 
 exec('rm -rf ' . escapeshellarg($pkg) . ' ' . escapeshellarg($store));

@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Cpq\Core;
 
 /**
- * Lays out the customer's quote as a PDF, in the quote's language (QuoteText).
+ * Lays out the customer's quote as a PDF, in the quote's language (I18n).
  *
  * $q keys:
  *   number, date, validUntil (Y-m-d), customerName, customerEmail,
@@ -20,17 +20,17 @@ final class QuoteDocument
 
     private Pdf $pdf;
     private float $y = 0;
-    private QuoteText $t;
+    private I18n $t;
 
     /** @param array<string,mixed> $q @param array<string,string> $seller */
     public static function render(array $q, array $seller): string
     {
-        $doc = new self(new QuoteText((string) ($q['language'] ?? 'en')));
+        $doc = new self(new I18n((string) ($q['language'] ?? 'en')));
         $doc->build($q, $seller);
         return $doc->pdf->output();
     }
 
-    private function __construct(QuoteText $t)
+    private function __construct(I18n $t)
     {
         $this->t = $t;
         $this->pdf = new Pdf();

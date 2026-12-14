@@ -35,42 +35,42 @@ final class Rules
         foreach ($rules as $i => $r) {
             $name = is_array($r) && is_string($r['name'] ?? null) && $r['name'] !== '' ? $r['name'] : null;
             if ($name === null) {
-                throw new ManifestError("rules[$i] needs a name.");
+                throw new ManifestError('manifest.ruleName', ['i' => $i]);
             }
-            self::validateCondition($r['when'] ?? null, $inputs, $driven, "Rule $name");
+            self::validateCondition($r['when'] ?? null, $inputs, $driven, $name);
             $then = $r['then'] ?? null;
             if (is_string($then['drive'] ?? null)) {
                 if (isset($inputs[$then['drive']])) {
-                    throw new ManifestError("Rule $name drives the customer option {$then['drive']}; format v0 drives only derived values.");
+                    throw new ManifestError('manifest.ruleDrivesInput', ['rule' => $name, 'input' => $then['drive']]);
                 }
                 if (!array_key_exists('value', $then) && !is_string($then['expression'] ?? null)) {
-                    throw new ManifestError("Rule $name needs a value or an expression to drive.");
+                    throw new ManifestError('manifest.ruleDriveValue', ['rule' => $name]);
                 }
             } elseif (is_string($then['suppress'] ?? null)) {
                 if (!is_bool($then['suppressed'] ?? null)) {
-                    throw new ManifestError("Rule $name needs suppressed true or false.");
+                    throw new ManifestError('manifest.ruleSuppressed', ['rule' => $name]);
                 }
             } elseif (is_string($then['restrict'] ?? null)) {
                 $in = $inputs[$then['restrict']] ?? null;
                 if ($in === null) {
-                    throw new ManifestError("Rule $name restricts unknown input {$then['restrict']}.");
+                    throw new ManifestError('manifest.ruleUnknownInput', ['rule' => $name, 'input' => $then['restrict']]);
                 }
                 if ($in['type'] === 'value') {
                     $p = ValueLimits::fromArray($then)->problem($in['kind']);
                     if ($p !== null || (!isset($then['min']) && !isset($then['max']) && empty($then['allowed']))) {
-                        throw new ManifestError("Rule $name: " . ($p ?? 'a restriction needs min, max or allowed') . '.');
+                        throw new ManifestError('manifest.ruleProblem', ['rule' => $name, 'problem' => $p ?? new Msg('manifest.ruleNeedsLimits')]);
                     }
                 } elseif ($in['type'] === 'list') {
                     $rows = array_column($in['rows'], 'id');
                     if (isset($then['min']) || isset($then['max']) || !is_array($then['allowed'] ?? null) || $then['allowed'] === []
                         || array_diff($then['allowed'], $rows) !== []) {
-                        throw new ManifestError("Rule $name restricts list {$then['restrict']} to rows it does not have.");
+                        throw new ManifestError('manifest.ruleRows', ['rule' => $name, 'input' => $then['restrict']]);
                     }
                 } else {
-                    throw new ManifestError("Rule $name restricts a checkbox; drive it or restrict another input.");
+                    throw new ManifestError('manifest.ruleCheckbox', ['rule' => $name]);
                 }
             } else {
-                throw new ManifestError("Rule $name needs a drive, suppress or restrict effect.");
+                throw new ManifestError('manifest.ruleEffect', ['rule' => $name]);
             }
             $out[] = $r;
         }
@@ -83,9 +83,10 @@ final class Rules
      * @param list<array<string,mixed>> $rules
      * @param array<string,array<string,mixed>> $inputs
      * @param array<string,mixed> $values every input's value
+     * @param array<string,string> $labels input id => label in $lang, when the admin edited it
      * @return list<string>
      */
-    public static function check(array $rules, array $inputs, array $values, string $lang = 'en'): array
+    public static function check(array $rules, array $inputs, array $values, string $lang = 'en', array $labels = []): array
     {
         $known = $values;
         $features = [];
@@ -121,17 +122,18 @@ final class Rules
             }
         }
 
+        $t = new I18n($lang);
         $messages = [];
         foreach ($restricts as $r) {
             $id = $r['then']['restrict'];
             $in = $inputs[$id];
             $v = $values[$id];
             $error = $in['type'] === 'list'
-                ? (in_array($v, $r['then']['allowed'], true) ? null : 'this choice is not available')
+                ? (in_array($v, $r['then']['allowed'], true) ? null : new Msg('rule.notAvailable'))
                 : ValueLimits::fromArray($r['then'])->check((float) $v, $in['kind']);
             if ($error !== null) {
-                $label = Labels::pick($in['label'] ?? null, $lang) ?? $id;
-                $messages[] = Labels::pick($r['message'] ?? null, $lang) ?? "{$r['name']}: $label: $error.";
+                $label = $labels[$id] ?? Labels::pick($in['label'] ?? null, $t->language) ?? $id;
+                $messages[] = Labels::pick($r['message'] ?? null, $t->language) ?? $t->t('rule.broken', ['rule' => $r['name'], 'input' => $label, 'problem' => $error]);
             }
         }
         return $messages;
@@ -200,12 +202,12 @@ final class Rules
             return;
         }
         if (!is_array($c)) {
-            throw new ManifestError("$where has a condition that is not an object.");
+            throw new ManifestError('manifest.conditionObject', ['rule' => $where]);
         }
         foreach (['all', 'any'] as $k) {
             if (isset($c[$k])) {
                 if (!is_array($c[$k]) || $c[$k] === []) {
-                    throw new ManifestError("$where has an empty $k.");
+                    throw new ManifestError('manifest.conditionEmpty', ['rule' => $where, 'what' => $k]);
                 }
                 foreach ($c[$k] as $sub) {
                     self::validateCondition($sub, $inputs, $driven, $where);
@@ -219,19 +221,19 @@ final class Rules
         }
         if (isset($c['feature'])) {
             if (!is_bool($c['suppressed'] ?? null)) {
-                throw new ManifestError("$where needs suppressed true or false for feature {$c['feature']}.");
+                throw new ManifestError('manifest.conditionFeature', ['rule' => $where, 'feature' => (string) $c['feature']]);
             }
             return;
         }
         $input = $c['input'] ?? null;
         if (!is_string($input) || (!isset($inputs[$input]) && !isset($driven[$input]))) {
-            throw new ManifestError("$where refers to unknown input " . json_encode($input) . '.');
+            throw new ManifestError('manifest.conditionInput', ['rule' => $where, 'input' => json_encode($input)]);
         }
         if (!isset(self::OPS[$c['op'] ?? ''])) {
-            throw new ManifestError("$where has unknown operator " . json_encode($c['op'] ?? null) . '.');
+            throw new ManifestError('manifest.conditionOp', ['rule' => $where, 'op' => json_encode($c['op'] ?? null)]);
         }
         if (!array_key_exists('value', $c) && !is_string($c['expression'] ?? null)) {
-            throw new ManifestError("$where needs a value or an expression to compare with.");
+            throw new ManifestError('manifest.conditionValue', ['rule' => $where]);
         }
     }
 }

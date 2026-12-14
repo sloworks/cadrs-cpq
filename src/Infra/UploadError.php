@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
-final class UploadError extends \RuntimeException
+/** A package file or version the upload refuses. */
+final class UploadError extends \Cpq\Core\UserError
 {
 }

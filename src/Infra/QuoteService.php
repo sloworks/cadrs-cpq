@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
+use Cpq\Core\I18n;
 use Cpq\Core\QuoteDocument;
 use Cpq\Core\QuoteEdit;
-use Cpq\Core\QuoteText;
+use Cpq\Core\UserError;
 
 /**
  * Quotes after the price is checked: stores the quote and its PDF, emails the customer and the
@@ -42,7 +43,7 @@ final class QuoteService
             'customer_name' => $q['name'], 'customer_email' => $q['email'], 'product_name' => $q['productName'], 'part_number' => $q['partNumber'],
             'options_json' => json_encode($q['options'], JSON_THROW_ON_ERROR), 'quantity' => $q['quantity'],
             'price_json' => json_encode($q['price'], JSON_THROW_ON_ERROR), 'image_sha' => $q['image'] === null ? null : $this->files->putBytes($q['image']),
-            'message' => null, 'language' => QuoteText::supported($q['language']),
+            'message' => null, 'language' => I18n::supported($q['language']),
         ];
         $id = $row['id'];
         $validUntil = $row['valid_until'];
@@ -79,14 +80,14 @@ final class QuoteService
     {
         $row = $this->row($id);
         if ($row === null) {
-            throw new \InvalidArgumentException('No such quote.');
+            throw new UserError('err.noQuote');
         }
         if ($row['status'] === 'accepted') {
-            throw new \InvalidArgumentException('This quote is already accepted.');
+            throw new UserError('err.quoteAccepted');
         }
         $s = $this->settings->all();
         $price = json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR);
-        $t = new QuoteText((string) $row['language']);
+        $t = new I18n((string) $row['language']);
         $this->mailer->send(new Mail(
             $row['customer_email'],
             $t->t('mailSubject', ['id' => $row['id'], 'product' => $row['product_name']]),
@@ -134,10 +135,10 @@ final class QuoteService
     {
         $row = $this->row($id);
         if ($row === null) {
-            throw new \InvalidArgumentException('No such quote.');
+            throw new UserError('err.noQuote');
         }
         if ($row['status'] === 'accepted') {
-            throw new \InvalidArgumentException('An accepted quote cannot be changed.');
+            throw new UserError('err.acceptedNoEdit');
         }
         $e = QuoteEdit::apply($edit, json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR), gmdate('Y-m-d'));
         $row = array_replace($row, [
@@ -151,7 +152,7 @@ final class QuoteService
             $this->renderPdf($row, gmdate('Y-m-d')), Db::now(), $by, $id,
         ]);
         if ($done->rowCount() === 0) {
-            throw new \InvalidArgumentException('The customer accepted this quote while you were editing it.');
+            throw new UserError('err.acceptedWhileEditing');
         }
         return (array) $this->forAdmin($id);
     }
@@ -170,7 +171,7 @@ final class QuoteService
         return [
             'id' => $row['id'], 'productName' => $row['product_name'], 'quantity' => (int) $row['quantity'],
             'customerName' => $row['customer_name'], 'status' => $row['status'], 'validUntil' => $row['valid_until'],
-            'expired' => $this->expired($row), 'acceptedAt' => $row['accepted_at'], 'language' => QuoteText::supported((string) $row['language']),
+            'expired' => $this->expired($row), 'acceptedAt' => $row['accepted_at'], 'language' => I18n::supported((string) $row['language']),
             'currency' => $price['currency'], 'gross' => $price['gross'], 'net' => $price['net'] - $price['discount'], 'vat' => $price['vat'],
         ];
     }
@@ -180,19 +181,24 @@ final class QuoteService
     {
         $view = $this->forCustomer($id, $token);
         if ($view === null) {
-            throw new \InvalidArgumentException('This link is not valid.');
+            throw new UserError('err.badLink');
         }
         if ($view['status'] === 'accepted') {
             return $view;
         }
         if ($view['expired']) {
-            $t = new QuoteText($view['language']);
-            throw new \InvalidArgumentException($t->t('expired', ['date' => $t->date($view['validUntil'])]));
+            throw new UserError('expired', ['date' => (new I18n($view['language']))->date($view['validUntil'])]);
         }
         $this->db->prepare("UPDATE quotes SET status = 'accepted', accepted_at = ? WHERE id = ? AND status <> 'accepted'")->execute([Db::now(), $id]);
         $row = $this->row($id);
         $this->notifyHandler($row, $this->handlerText()->t('handlerAcceptedText', ['at' => $row['accepted_at']]), 'handlerAccepted');
         return (array) $this->forCustomer($id, $token);
+    }
+
+    /** The quote's language, en if there is no such quote. */
+    public function language(string $id): string
+    {
+        return I18n::supported((string) ($this->row($id)['language'] ?? 'en'));
     }
 
     /** The stored PDF; null if the quote does not exist. */
@@ -238,7 +244,7 @@ final class QuoteService
                 $s['orderHandlerEmail'],
                 $h->t('handlerSubject', ['tag' => $h->t($subjectTag), 'id' => $row['id'], 'quantity' => $row['quantity'], 'product' => $row['product_name'], 'customer' => $row['customer_name']]),
                 $h->t('handlerBody', [
-                    'what' => $what, 'id' => $row['id'], 'language' => $h->t(QuoteText::supported((string) $row['language'])),
+                    'what' => $what, 'id' => $row['id'], 'language' => $h->t('lang.' . I18n::supported((string) $row['language'])),
                     'customer' => $row['customer_name'], 'email' => $row['customer_email'], 'quantity' => $row['quantity'], 'product' => $row['product_name'],
                     'total' => $h->money((int) $price['gross'], (string) $price['currency']),
                     'note' => $row['customer_note'] !== null ? $h->t('handlerNote', ['note' => $row['customer_note']]) : '',
@@ -255,7 +261,7 @@ final class QuoteService
     /** @param array<string,mixed> $row @return array{name:string,type:string,data:string} */
     private function attachment(array $row): array
     {
-        return ['name' => (new QuoteText((string) $row['language']))->t('file', ['id' => $row['id']]), 'type' => 'application/pdf', 'data' => (string) file_get_contents($this->files->path($row['pdf_sha']))];
+        return ['name' => (new I18n((string) $row['language']))->t('file', ['id' => $row['id']]), 'type' => 'application/pdf', 'data' => (string) file_get_contents($this->files->path($row['pdf_sha']))];
     }
 
     private function link(string $id, string $token): string
@@ -283,20 +289,20 @@ final class QuoteService
             'price' => json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR),
             'image' => $row['image_sha'] === null ? null : (string) file_get_contents($this->files->path($row['image_sha'])),
             'message' => $row['message'], 'acceptUrl' => $this->link($row['id'], $row['token']), 'language' => $row['language'],
-        ], $this->seller($this->settings->all(), QuoteText::supported((string) $row['language']))));
+        ], $this->seller($this->settings->all(), I18n::supported((string) $row['language']))));
     }
 
     /** @param array<string,string> $s @return array<string,string> */
     private function seller(array $s, string $language): array
     {
-        // Finnish terms fall back to the main terms when the admin has not written them.
-        $terms = $language === 'fi' && $s['quoteTermsFi'] !== '' ? $s['quoteTermsFi'] : $s['quoteTerms'];
+        // A language's own terms fall back to the main terms when the admin has not written them.
+        $terms = ($s[SettingsRepository::termsKey($language)] ?? '') !== '' ? $s[SettingsRepository::termsKey($language)] : $s['quoteTerms'];
         return ['name' => $s['sellerName'], 'address' => $s['sellerAddress'], 'email' => $s['sellerEmail'], 'phone' => $s['sellerPhone'], 'vatId' => $s['sellerVatId'], 'terms' => $terms];
     }
 
-    private function handlerText(): QuoteText
+    private function handlerText(): I18n
     {
-        return new QuoteText($this->settings->all()['orderHandlerLanguage']);
+        return new I18n($this->settings->all()['orderHandlerLanguage']);
     }
 
     /** @return array<string,mixed>|null */

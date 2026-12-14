@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Cpq\Infra;
 
+use Cpq\Core\UserError;
+
 /** Admin accounts and their sessions. The session secret travels in an HttpOnly cookie. */
 final class AdminAuth
 {
@@ -24,10 +26,10 @@ final class AdminAuth
     {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new \InvalidArgumentException('Enter a valid email address.');
+            throw new UserError('err.adminEmail');
         }
         if (strlen($password) < 12) {
-            throw new \InvalidArgumentException('Use a password of at least 12 characters.');
+            throw new UserError('err.password');
         }
         $this->db->prepare('DELETE FROM admin_users WHERE email = ?')->execute([$email]);
         $this->db->prepare('INSERT INTO admin_users (email, password_hash, failed_logins, locked_until, created_at) VALUES (?, ?, 0, NULL, ?)')

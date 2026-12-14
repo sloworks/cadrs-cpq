@@ -44,7 +44,7 @@ final class Manifest
     {
         $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
         if (!is_array($data)) {
-            throw new ManifestError('The manifest must be a JSON object.');
+            throw new ManifestError('manifest.object');
         }
         return json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
@@ -53,14 +53,14 @@ final class Manifest
     public static function fromArray(array $d, ?string $version = null): self
     {
         if (($d['format'] ?? null) !== self::FORMAT) {
-            throw new ManifestError('Not a CADrs product package (format cadrs-product).');
+            throw new ManifestError('manifest.format');
         }
         if (!is_int($d['version'] ?? null) || $d['version'] > self::VERSION) {
-            throw new ManifestError('Unsupported product package version ' . json_encode($d['version'] ?? null) . '.');
+            throw new ManifestError('manifest.version', ['version' => json_encode($d['version'] ?? null)]);
         }
         $studio = $d['studio']['id'] ?? null;
         if (!is_string($studio) || !preg_match(self::ID, $studio)) {
-            throw new ManifestError('studio.id is missing or has characters other than letters, digits, _ and -.');
+            throw new ManifestError('manifest.studioId');
         }
         $product = [
             'id' => $studio,
@@ -72,10 +72,10 @@ final class Manifest
         foreach ($d['inputs'] ?? [] as $i => $in) {
             $id = is_array($in) ? ($in['id'] ?? null) : null;
             if (!is_string($id) || !preg_match(self::ID, $id)) {
-                throw new ManifestError("inputs[$i].id is missing or has characters other than letters, digits, _ and -.");
+                throw new ManifestError('manifest.inputId', ['i' => $i]);
             }
             if (isset($inputs[$id])) {
-                throw new ManifestError("Input $id appears twice.");
+                throw new ManifestError('manifest.inputTwice', ['id' => $id]);
             }
             $inputs[$id] = self::input($id, $in);
         }
@@ -86,10 +86,10 @@ final class Manifest
         foreach ($d['files'] ?? [] as $i => $f) {
             $path = $f['path'] ?? null;
             if (!is_string($path) || !preg_match('#^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$#', $path) || str_contains($path, '..')) {
-                throw new ManifestError("files[$i].path is not a plain relative path.");
+                throw new ManifestError('manifest.filePath', ['i' => $i]);
             }
             if (!is_int($f['size'] ?? null) || $f['size'] < 0 || !is_string($f['sha256'] ?? null) || !preg_match('/^[0-9a-f]{64}$/', $f['sha256'])) {
-                throw new ManifestError("File $path needs a size in bytes and a 64-character lowercase sha256.");
+                throw new ManifestError('manifest.fileHash', ['path' => (string) $path]);
             }
             $files[$path] = ['size' => $f['size'], 'sha256' => $f['sha256']];
         }
@@ -98,10 +98,10 @@ final class Manifest
         foreach ($d['combinations'] ?? [] as $i => $c) {
             $key = $c['key'] ?? null;
             if (!is_string($key) || !preg_match(self::ID, $key)) {
-                throw new ManifestError("combinations[$i].key is missing or has characters other than letters, digits, _ and -.");
+                throw new ManifestError('manifest.combinationKey', ['i' => $i]);
             }
             if (!is_array($c['values'] ?? null) || array_diff_key($inputs, $c['values']) !== [] || array_diff_key($c['values'], $inputs) !== []) {
-                throw new ManifestError("Combination $key needs a value for every input and no others.");
+                throw new ManifestError('manifest.combinationValues', ['key' => $key]);
             }
             $combinations[] = ['key' => $key, 'values' => $c['values']];
         }
@@ -124,7 +124,7 @@ final class Manifest
             case 'value':
                 $kind = ['mm' => 'length', 'deg' => 'angle', '' => 'number'][$in['unit'] ?? ''] ?? null;
                 if ($kind === null) {
-                    throw new ManifestError("Value input {$out['name']} has unit " . json_encode($in['unit']) . '; CADrs writes mm, deg or an empty unit.');
+                    throw new ManifestError('manifest.unit', ['name' => $out['name'], 'unit' => json_encode($in['unit'])]);
                 }
                 $limits = (array) ($in['limits'] ?? []);
                 $out += ['kind' => $kind, 'default' => (float) ($in['default'] ?? 0)];
@@ -139,38 +139,38 @@ final class Manifest
                 if (isset($in['step'])) {
                     $out['step'] = (float) $in['step'];
                     if ($out['step'] <= 0) {
-                        throw new ManifestError("Value input {$out['name']} needs a step above 0.");
+                        throw new ManifestError('manifest.step', ['name' => $out['name']]);
                     }
                 }
                 if (!isset($out['allowed']) && !isset($out['min'], $out['max'], $out['step'])) {
-                    throw new ManifestError("Value input {$out['name']} needs allowed values, or a minimum, maximum and step.");
+                    throw new ManifestError('manifest.limits', ['name' => $out['name']]);
                 }
                 $l = ValueLimits::fromArray($out);
                 if (($p = $l->problem($kind) ?? $l->check($out['default'], $kind)) !== null) {
-                    throw new ManifestError("Value input {$out['name']}: $p.");
+                    throw new ManifestError('manifest.valueProblem', ['name' => $out['name'], 'problem' => $p]);
                 }
                 break;
             case 'list':
                 $out['rows'] = [];
                 foreach ($in['options'] ?? [] as $o) {
                     if (!is_string($o['id'] ?? null) || !preg_match(self::ID, $o['id'])) {
-                        throw new ManifestError("An option of list input {$out['name']} has an id other than letters, digits, _ and -.");
+                        throw new ManifestError('manifest.rowId', ['name' => $out['name']]);
                     }
                     $out['rows'][] = ['id' => $o['id'], 'name' => (string) ($o['name'] ?? $o['id']), 'label' => $o['label'] ?? $o['name'] ?? $o['id']];
                 }
                 if ($out['rows'] === []) {
-                    throw new ManifestError("List input {$out['name']} has no options.");
+                    throw new ManifestError('manifest.noRows', ['name' => $out['name']]);
                 }
                 $out['default'] = $in['default'] ?? $out['rows'][0]['id'];
                 if (!in_array($out['default'], array_column($out['rows'], 'id'), true)) {
-                    throw new ManifestError("List input {$out['name']}: the default is not one of its options.");
+                    throw new ManifestError('manifest.listDefault', ['name' => $out['name']]);
                 }
                 break;
             case 'checkbox':
                 $out['default'] = (bool) ($in['default'] ?? false);
                 break;
             default:
-                throw new ManifestError("Input {$out['name']} has unknown type " . json_encode($out['type']) . '.');
+                throw new ManifestError('manifest.type', ['name' => $out['name'], 'type' => json_encode($out['type'])]);
         }
         return $out;
     }

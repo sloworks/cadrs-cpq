@@ -1,10 +1,11 @@
 import { api, ApiError, sameValues, type CheckResult, type Input, type ProductConfig, type Values } from './api';
+import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
 import { Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
 const productId = params.get('product') ?? root.dataset.product ?? 'table-basic';
-const lang = params.get('lang') ?? document.documentElement.lang ?? 'en';
+const lang = useLanguage(chooseLanguage(root.dataset.lang ?? document.documentElement.lang));
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
   const e = document.createElement(tag);
@@ -14,8 +15,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 };
 
 function money(minor: number, currency: string): string {
-  return new Intl.NumberFormat(lang, { style: 'currency', currency }).format(minor / 100);
+  const f = new Intl.NumberFormat(lang, { style: 'currency', currency });
+  return f.format(minor / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2));
 }
+
+/** The server's unit as the page's language writes it. */
+const unit = (u: string) => (u === 'deg' ? t('unit.deg') : u);
 
 async function start(): Promise<void> {
   const cfg = await api.product(productId, lang);
@@ -33,23 +38,23 @@ async function start(): Promise<void> {
   const priceBox = el('div', { class: 'price' });
   const bomBox = el('details', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
-  root.append(el('h1', {}, cfg.product.name), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
+  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), languageSwitch()), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
   const viewer = new Viewer(viewerHost);
 
   const controls = new Map<string, HTMLElement>();
   for (const input of cfg.inputs) {
-    const field = el('fieldset', {}, el('legend', {}, input.label + (input.unit ? ` (${input.unit})` : '')));
+    const field = el('fieldset', {}, el('legend', {}, input.label + (input.unit ? ` (${unit(input.unit)})` : '')));
     field.append(control(input, values, () => update()));
     controls.set(input.id, field);
     options.append(field);
   }
   if (cfg.options.length && cfg.currency) {
-    const field = el('fieldset', { class: 'extras' }, el('legend', {}, 'Extras'));
+    const field = el('fieldset', { class: 'extras' }, el('legend', {}, t('cfg.extras')));
     for (const o of cfg.options) {
       const c = el('input', { type: 'checkbox', value: o.code }) as HTMLInputElement;
       if (o.always) {
         c.checked = c.disabled = true;
-        field.append(el('label', {}, c, ` ${o.label} `, el('span', { class: 'sub' }, `${money(o.amount, cfg.currency)}, included`)));
+        field.append(el('label', {}, c, ` ${o.label} `, el('span', { class: 'sub' }, t('cfg.included', { price: money(o.amount, cfg.currency) }))));
         continue;
       }
       c.addEventListener('change', () => { if (c.checked) extras.add(o.code); else extras.delete(o.code); update(); });
@@ -57,7 +62,7 @@ async function start(): Promise<void> {
     }
     options.append(field);
   }
-  options.append(el('label', { class: 'qty' }, 'Quantity ', (() => {
+  options.append(el('label', { class: 'qty' }, `${t('cfg.quantity')} `, (() => {
     const q = el('input', { type: 'number', min: '1', value: '1' });
     q.addEventListener('change', () => { quantity = Math.max(1, +q.value || 1); update(); });
     return q;
@@ -90,7 +95,7 @@ async function start(): Promise<void> {
         bomBox.replaceChildren();
         return;
       }
-      if (r.modelUrl) viewer.show(r.modelUrl).catch(() => (status.textContent = 'The 3D model could not be loaded.'));
+      if (r.modelUrl) viewer.show(r.modelUrl).catch(() => (status.textContent = t('cfg.modelFailed')));
       renderPrice(r);
       renderBom(r);
     } catch (e) {
@@ -100,26 +105,27 @@ async function start(): Promise<void> {
 
   function renderPrice(r: CheckResult): void {
     const p = r.price;
-    if (!p) { priceBox.replaceChildren(el('p', {}, 'Price on request.')); return; }
+    if (!p) { priceBox.replaceChildren(el('p', {}, t('cfg.priceOnRequest'))); return; }
     const c = p.currency;
     priceBox.replaceChildren(
       el('div', { class: 'total' }, money(p.gross, c)),
-      el('div', { class: 'sub' }, `${money(p.net - p.discount, c)} + VAT ${money(p.vat, c)}` + (p.discount ? ` (discount ${money(p.discount, c)})` : '')),
+      el('div', { class: 'sub' }, t('cfg.netVat', { net: money(p.net - p.discount, c), vat: money(p.vat, c) })
+        + (p.discount ? ` ${t('cfg.discount', { discount: money(p.discount, c) })}` : '')),
     );
   }
 
   function renderBom(r: CheckResult): void {
     if (!r.bom) { bomBox.replaceChildren(); return; }
     const rows = r.bom.bom.map((b) => el('tr', {}, el('td', {}, b.partNumber), el('td', {}, b.description ?? ''), el('td', { class: 'n' }, String(b.quantity ?? 1))));
-    bomBox.replaceChildren(el('summary', {}, `${r.bom.partNumber}: parts`), el('table', {}, el('tbody', {}, ...rows)));
+    bomBox.replaceChildren(el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber })), el('table', {}, el('tbody', {}, ...rows)));
   }
 
-  const name = el('input', { name: 'name', required: '', autocomplete: 'name', placeholder: 'Name' });
-  const email = el('input', { name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'Email' });
-  const note = el('textarea', { name: 'note', rows: '2', placeholder: 'Message (optional)' }) as HTMLTextAreaElement;
-  const send = el('button', { type: 'submit' }, 'Ask for a quote');
+  const name = el('input', { name: 'name', required: '', autocomplete: 'name', placeholder: t('cfg.name') });
+  const email = el('input', { name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: t('cfg.email') });
+  const note = el('textarea', { name: 'note', rows: '2', placeholder: t('cfg.message') }) as HTMLTextAreaElement;
+  const send = el('button', { type: 'submit' }, t('cfg.askQuote'));
   const quoteMsg = el('p', { role: 'status' });
-  quoteForm.append(el('h2', {}, 'Quote'), name, email, note, send, quoteMsg);
+  quoteForm.append(el('h2', {}, t('cfg.quote')), name, email, note, send, quoteMsg);
   quoteForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!last?.ok) return;
@@ -135,8 +141,8 @@ async function start(): Promise<void> {
         q = await api.quote(cfg.product.id, { ...body, image: null });
       }
       quoteMsg.textContent = q.status === 'sent'
-        ? `Thank you. Quote ${q.id} is on its way to ${email.value}. You can accept it online until ${q.validUntil}.`
-        : `Thank you. We have your request ${q.id} and will email the quote to ${email.value}.`;
+        ? t('cfg.quoteSent', { id: q.id, email: email.value, date: day(q.validUntil) })
+        : t('cfg.quoteRequested', { id: q.id, email: email.value });
     } catch (e) {
       quoteMsg.textContent = (e as Error).message;
     } finally {
@@ -178,4 +184,4 @@ function control(input: Input, values: Values, changed: () => void): HTMLElement
   return el('div', { class: 'range' }, range, out);
 }
 
-start().catch((e) => { root.textContent = `The configurator could not start: ${(e as Error).message}`; });
+start().catch((e) => { root.textContent = t('cfg.startFailed', { error: (e as Error).message }); });

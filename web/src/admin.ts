@@ -1,4 +1,5 @@
 import { call } from './api';
+import { chooseLanguage, languageName, languageSwitch, t, useLanguage, type Key } from './i18n';
 import { fromFolder, fromZip, type PackageFiles } from './package-reader';
 
 /** Admin pages: sign-in, quotes (with editing), products (package upload, publish, labels), prices, extras, settings. */
@@ -22,7 +23,7 @@ const admin = <T>(method: string, path: string, body?: unknown) =>
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
 
-interface Me { signedIn: boolean; email: string | null; needsSetup: boolean; priceListId: string }
+interface Me { signedIn: boolean; email: string | null; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string }
 interface Quote {
   id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productName: string; quantity: number;
   customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
@@ -36,16 +37,19 @@ interface QuoteDetail {
   options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; language: string; price: QuotePrice;
   validUntil: string; message: string | null; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; editedBy: string | null;
 }
-interface LabelItem { target: string; what: string; package: Record<string, string>; edits: Record<string, string> }
+interface LabelItem { target: string; kind: 'product' | 'input' | 'row'; parent?: string; package: Record<string, string>; edits: Record<string, string> }
 interface LabelSheet { productId: string; version: string; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
 interface Product { id: string; name: string; published: string | null; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
-interface PriceLine { code: string; label: string | null; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
-interface Discount { label?: string; percent?: number; amount?: number; minNet: number }
+/** Labels by language; `label` is the default language's, kept for lists saved before languages. */
+type Labels = Record<string, string>;
+interface PriceLine { code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
+interface Discount { label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
 interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[] }
-interface Extra { code: string; label: string; productId: string | null; always: boolean }
+interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
 
 const root = document.getElementById('admin')!;
+useLanguage(chooseLanguage());
 let me: Me;
 
 function decimals(currency: string): number {
@@ -54,7 +58,7 @@ function decimals(currency: string): number {
 const major = (minor: number, currency: string) => (minor / 10 ** decimals(currency)).toFixed(decimals(currency));
 function minor(typed: string, currency: string): number {
   const n = Number(typed.replace(/[\s ]/g, '').replace(',', '.'));
-  if (!Number.isFinite(n)) throw new Error(`${typed} is not an amount.`);
+  if (!Number.isFinite(n)) throw new Error(t('adm.notAmount', { typed }));
   return Math.round(n * 10 ** decimals(currency));
 }
 const money = (m: number, c: string) => `${major(m, c)} ${c}`;
@@ -78,11 +82,11 @@ function signInPage(): void {
   const password = input({ type: 'password', autocomplete: me.needsSetup ? 'new-password' : 'current-password', required: true, minlength: '12' });
   const token = input({ type: 'password', autocomplete: 'off', required: true });
   const form = el('form', { class: 'signin' },
-    el('h1', {}, me.needsSetup ? 'Create the first admin' : 'Sign in'),
-    ...(me.needsSetup ? [el('p', {}, 'Enter the setup token itself, not the sha256 hash that is in config.php.'), el('label', {}, 'Setup token', token)] : []),
-    el('label', {}, 'Email', email),
-    el('label', {}, me.needsSetup ? 'Password (at least 12 characters)' : 'Password', password),
-    el('button', { type: 'submit' }, me.needsSetup ? 'Create and sign in' : 'Sign in'));
+    el('header', { class: 'top' }, el('h1', {}, t(me.needsSetup ? 'adm.setupTitle' : 'adm.signIn')), languageSwitch()),
+    ...(me.needsSetup ? [el('p', {}, t('adm.setupHint')), el('label', {}, t('adm.setupToken'), token)] : []),
+    el('label', {}, t('adm.email'), email),
+    el('label', {}, t(me.needsSetup ? 'adm.newPassword' : 'adm.password'), password),
+    el('button', { type: 'submit' }, t(me.needsSetup ? 'adm.createSignIn' : 'adm.signIn')));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
@@ -94,57 +98,59 @@ function signInPage(): void {
   root.replaceChildren(form);
 }
 
-const pages: Record<string, [string, (main: HTMLElement) => Promise<void>]> = {
-  quotes: ['Quotes', quotesPage],
-  products: ['Products', productsPage],
-  prices: ['Prices', pricesPage],
-  extras: ['Extras', extrasPage],
-  settings: ['Settings', settingsPage],
+const pages: Record<string, [Key, (main: HTMLElement) => Promise<void>]> = {
+  quotes: ['adm.quotes', quotesPage],
+  products: ['adm.products', productsPage],
+  prices: ['adm.prices', pricesPage],
+  extras: ['adm.extras', extrasPage],
+  settings: ['adm.settings', settingsPage],
 };
 
 async function route(): Promise<void> {
   const editing = /^#quote\/([A-Za-z0-9]+)$/.exec(location.hash)?.[1];
   const name = editing ? 'quotes' : location.hash.slice(1) in pages ? location.hash.slice(1) : 'quotes';
-  const signOut = el('button', { type: 'button', class: 'link' }, 'Sign out');
+  const signOut = el('button', { type: 'button', class: 'link' }, t('adm.signOut'));
   signOut.addEventListener('click', async () => { await admin('POST', '/logout'); location.reload(); });
-  const nav = el('nav', {}, ...Object.entries(pages).map(([k, [label]]) => el('a', { href: `#${k}`, class: k === name ? 'current' : undefined }, label)),
-    el('span', { class: 'who' }, me.email ?? ''), signOut);
-  const main = el('section', {}, 'Loading…');
+  const nav = el('nav', {}, ...Object.entries(pages).map(([k, [label]]) => el('a', { href: `#${k}`, class: k === name ? 'current' : undefined }, t(label))),
+    el('span', { class: 'who' }, me.email ?? ''), signOut, languageSwitch());
+  const main = el('section', {}, t('adm.loading'));
   root.replaceChildren(nav, main);
   try { await (editing ? quoteEditPage(main, editing) : pages[name][1](main)); } catch (e) { main.replaceChildren(); flash(main, (e as Error).message); }
 }
 
 async function quotesPage(main: HTMLElement): Promise<void> {
   const quotes = await admin<Quote[]>('GET', '/quotes');
-  const status = (q: Quote) => q.status === 'accepted' ? `Accepted ${q.acceptedAt?.slice(0, 10)}` : q.expired ? 'Expired' : q.status === 'sent' ? `Sent, valid until ${q.validUntil}` : 'Waiting for you';
+  const status = (q: Quote) => q.status === 'accepted' ? t('adm.statusAccepted', { date: q.acceptedAt?.slice(0, 10) ?? '' }) : q.expired ? t('adm.statusExpired')
+    : q.status === 'sent' ? t('adm.statusSent', { date: q.validUntil }) : t('adm.statusWaiting');
   const rows = quotes.map((q) => {
     const actions = el('td', {}, el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'PDF'));
     if (q.status !== 'accepted') {
-      actions.append(' ', el('a', { href: `#quote/${q.id}` }, 'Edit'));
-      const send = el('button', { type: 'button' }, q.status === 'sent' ? 'Send again' : 'Send to customer');
+      actions.append(' ', el('a', { href: `#quote/${q.id}` }, t('adm.edit')));
+      const send = el('button', { type: 'button' }, t(q.status === 'sent' ? 'adm.sendAgain' : 'adm.sendToCustomer'));
       send.addEventListener('click', async () => {
-        if (!confirm(`Email quote ${q.id} to ${q.customerEmail}?`)) return;
+        if (!confirm(t('adm.confirmSend', { id: q.id, email: q.customerEmail }))) return;
         try { await admin('POST', `/quotes/${q.id}/send`); route(); } catch (e) { flash(main, (e as Error).message); }
       });
       actions.append(' ', send);
     }
     return el('tr', { class: q.status },
       el('td', {}, q.createdAt.slice(0, 16).replace('T', ' ')),
-      el('td', {}, q.id, el('div', { class: 'hint' }, LANGUAGES[q.language] ?? q.language)),
+      el('td', {}, q.id, el('div', { class: 'hint' }, languageName(q.language))),
       el('td', {}, q.customerName, el('br'), el('a', { href: `mailto:${q.customerEmail}` }, q.customerEmail), ...(q.note ? [el('div', { class: 'note' }, q.note)] : [])),
       el('td', {}, `${q.quantity} × ${q.productName}`),
-      el('td', { class: 'n' }, money(q.gross, q.currency), ...(q.missing.length ? [el('div', { class: 'error' }, `Not priced: ${q.missing.join(', ')}`)] : [])),
-      el('td', {}, status(q), ...(q.editedAt ? [el('div', { class: 'hint' }, `Edited ${q.editedAt.slice(0, 10)}`)] : [])),
+      el('td', { class: 'n' }, money(q.gross, q.currency), ...(q.missing.length ? [el('div', { class: 'error' }, t('adm.notPriced', { items: q.missing.join(', ') }))] : [])),
+      el('td', {}, status(q), ...(q.editedAt ? [el('div', { class: 'hint' }, t('adm.edited', { date: q.editedAt.slice(0, 10) }))] : [])),
       actions);
   });
-  main.replaceChildren(el('h1', {}, 'Quotes'), quotes.length
-    ? el('table', {}, el('thead', {}, el('tr', {}, ...['Date (UTC)', 'Quote', 'Customer', 'Product', 'Total', 'Status', ''].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows))
-    : el('p', {}, 'No quotes yet.'));
+  main.replaceChildren(el('h1', {}, t('adm.quotes')), quotes.length
+    ? el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.dateUtc', 'adm.quote', 'adm.customer', 'adm.product', 'adm.total', 'adm.status', ''))), el('tbody', {}, ...rows))
+    : el('p', {}, t('adm.noQuotes')));
 }
 
-const LANGUAGES: Record<string, string> = { en: 'English', fi: 'Finnish' };
+/** Table header cells; '' is an empty one. */
+const heads = (...keys: (Key | '')[]) => keys.map((k) => el('th', {}, k === '' ? '' : t(k)));
 
-const UNITS: [Unit, string][] = [['each', 'pcs per product'], ['m2', 'm² per product'], ['fixed', 'once per product'], ['order', 'once per order']];
+const UNITS: [Unit, Key][] = [['each', 'adm.unitEachProduct'], ['m2', 'adm.unitM2Product'], ['fixed', 'adm.unitOnceProduct'], ['order', 'adm.unitOnceOrder']];
 
 /** The browser's figures are a preview; the server prices the saved quote again. */
 function previewTotals(lines: QuoteLine[], quantity: number, discount: number): { net: number; discount: number; vat: number; gross: number } {
@@ -158,9 +164,9 @@ function previewTotals(lines: QuoteLine[], quantity: number, discount: number): 
 async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
   const q = await admin<QuoteDetail>('GET', `/quotes/${id}`);
   const cur = q.price.currency;
-  const back = el('a', { href: '#quotes' }, '← Quotes');
+  const back = el('a', { href: '#quotes' }, `← ${t('adm.quotes')}`);
   if (q.status === 'accepted') {
-    main.replaceChildren(back, el('h1', {}, `Quote ${q.id}`), el('p', {}, `The customer accepted this quote on ${q.acceptedAt?.slice(0, 10)}; it cannot be changed.`));
+    main.replaceChildren(back, el('h1', {}, `${t('adm.quote')} ${q.id}`), el('p', {}, t('adm.acceptedLocked', { date: q.acceptedAt?.slice(0, 10) ?? '' })));
     return;
   }
   const name = input({ value: q.customerName, required: true });
@@ -184,7 +190,7 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
   const readLines = () => [...lines.rows].map(readLine);
 
   const refresh = () => {
-    let t;
+    let sums;
     let ls: QuoteLine[];
     try {
       ls = readLines();
@@ -193,25 +199,26 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
         const l = ls[i];
         tr.querySelector('.amount')!.textContent = Number.isFinite(l.factor) ? money(Math.round(l.unitAmount * l.factor) * (l.unit === 'order' ? 1 : qty), cur) : '';
       });
-      t = previewTotals(ls, qty, minor(discount.value || '0', cur));
-    } catch { totals.replaceChildren(el('tr', {}, el('td', { class: 'error' }, 'Check the amounts.'))); return; }
-    const row = (k: string, v: number, strong = false) => el('tr', {}, el('th', {}, k), el('td', { class: 'n' }, strong ? el('strong', {}, money(v, cur)) : money(v, cur)));
-    totals.replaceChildren(row('Subtotal', t.net), ...(t.discount ? [row('Discount', -t.discount)] : []), row('Total excluding VAT', t.net - t.discount), row('VAT', t.vat), row('Total', t.gross, true));
+      sums = previewTotals(ls, qty, minor(discount.value || '0', cur));
+    } catch { totals.replaceChildren(el('tr', {}, el('td', { class: 'error' }, t('adm.checkAmounts')))); return; }
+    const row = (k: Key, v: number, strong = false) => el('tr', {}, el('th', {}, t(k)), el('td', { class: 'n' }, strong ? el('strong', {}, money(v, cur)) : money(v, cur)));
+    totals.replaceChildren(row('adm.subtotal', sums.net), ...(sums.discount ? [row('adm.discount', -sums.discount)] : []), row('adm.totalExVat', sums.net - sums.discount),
+      row('adm.vat', sums.vat), row('adm.total', sums.gross, true));
     const priced = new Set(ls.map((l) => l.code));
     const open = missing.filter((c) => !priced.has(c));
-    missingBox.replaceChildren(...(open.length ? [el('span', { class: 'error' }, 'Not priced: '), ...open.flatMap((c) => {
-      const price = el('button', { type: 'button' }, `Price ${c}`);
+    missingBox.replaceChildren(...(open.length ? [el('span', { class: 'error' }, `${t('adm.notPricedLabel')} `), ...open.flatMap((c) => {
+      const price = el('button', { type: 'button' }, t('adm.priceItem', { code: c }));
       price.addEventListener('click', () => { lineRow({ code: c, label: c, unit: 'each', factor: 1, unitAmount: 0, vatPercent: lines.rows.length ? readLine(lines.rows[0]).vatPercent : 25.5 }); refresh(); });
-      const drop = el('button', { type: 'button', class: 'link', title: `Leave ${c} off the quote` }, '✕');
+      const drop = el('button', { type: 'button', class: 'link', title: t('adm.leaveOff', { code: c }) }, '✕');
       drop.addEventListener('click', () => { missing = missing.filter((m) => m !== c); refresh(); });
       return [price, drop, ' '];
     })] : []));
   };
 
   const lineRow = (l: QuoteLine) => {
-    const unit = el('select', {}, ...UNITS.map(([v, t]) => el('option', { value: v }, t))) as HTMLSelectElement;
+    const unit = el('select', {}, ...UNITS.map(([v, k]) => el('option', { value: v }, t(k)))) as HTMLSelectElement;
     unit.value = l.unit;
-    const remove = el('button', { type: 'button', class: 'link', title: 'Remove' }, '✕');
+    const remove = el('button', { type: 'button', class: 'link', title: t('adm.remove') }, '✕');
     const tr = el('tr', {},
       el('td', {}, input({ value: l.code, class: 'code', maxlength: '64' })),
       el('td', {}, input({ value: l.label, required: true, maxlength: '255' })),
@@ -225,32 +232,33 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
     lines.append(tr);
   };
   q.price.lines.forEach(lineRow);
-  const add = el('button', { type: 'button' }, 'Add line');
+  const add = el('button', { type: 'button' }, t('adm.addLine'));
   add.addEventListener('click', () => { lineRow({ code: '', label: '', unit: 'order', factor: 1, unitAmount: 0, vatPercent: q.price.lines[0]?.vatPercent ?? 25.5 }); refresh(); });
 
-  const save = el('button', { type: 'submit', class: 'primary', value: 'save' }, 'Save');
-  const saveSend = el('button', { type: 'submit', value: 'send' }, 'Save and send to customer');
+  const save = el('button', { type: 'submit', class: 'primary', value: 'save' }, t('adm.save'));
+  const saveSend = el('button', { type: 'submit', value: 'send' }, t('adm.saveSend'));
   const form = el('form', { class: 'quote-edit' },
     back,
-    el('h1', {}, `Quote ${q.id}`),
-    el('p', { class: 'hint' }, `Requested ${q.createdAt.slice(0, 16).replace('T', ' ')} UTC, in ${LANGUAGES[q.language] ?? q.language}. `,
-      q.status === 'sent' ? `Sent ${q.sentAt?.slice(0, 10)}: saving gives the customer a new accept link, and the one they have stops working. Send it again after saving.` : 'Not sent to the customer yet.',
-      ...(q.editedAt ? [` Last edited ${q.editedAt.slice(0, 16).replace('T', ' ')} by ${q.editedBy}.`] : []), ' ',
-      el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, 'Current PDF')),
+    el('h1', {}, `${t('adm.quote')} ${q.id}`),
+    el('p', { class: 'hint' }, `${t('adm.requested', { at: q.createdAt.slice(0, 16).replace('T', ' '), language: languageName(q.language) })} `,
+      q.status === 'sent' ? t('adm.sentNewLink', { date: q.sentAt?.slice(0, 10) ?? '' }) : t('adm.notSent'),
+      ...(q.editedAt ? [` ${t('adm.lastEdited', { at: q.editedAt.slice(0, 16).replace('T', ' '), by: q.editedBy ?? '' })}`] : []), ' ',
+      el('a', { href: `/api/admin/quotes/${q.id}/pdf`, target: '_blank' }, t('adm.currentPdf'))),
     el('div', { class: 'pair-grid' },
-      el('label', {}, 'Customer name', name), el('label', {}, 'Customer email', email)),
-    ...(q.note ? [el('p', { class: 'note' }, `Customer's message: ${q.note}`)] : []),
+      el('label', {}, t('adm.customerName'), name), el('label', {}, t('adm.customerEmail'), email)),
+    ...(q.note ? [el('p', { class: 'note' }, t('adm.customerMessage', { note: q.note }))] : []),
     el('h2', {}, `${q.productName}${q.partNumber ? ` (${q.partNumber})` : ''}`),
     el('table', { class: 'options' }, el('tbody', {}, ...q.options.map(([k, v]) => el('tr', {}, el('th', {}, k), el('td', {}, v))))),
-    el('p', { class: 'hint' }, 'The configuration comes from the customer\'s choices and the 3D model; to change it, the customer requests a new quote.'),
-    el('label', { class: 'inline' }, 'Quantity ', quantity),
-    el('h2', {}, 'Price lines'),
-    el('table', { class: 'lines' }, el('thead', {}, el('tr', {}, ...['Code', 'Description', 'Quantity', 'Unit', `Unit price (${cur})`, 'VAT %', 'Amount', ''].map((h) => el('th', {}, h)))), lines),
+    el('p', { class: 'hint' }, t('adm.configurationFixed')),
+    el('label', { class: 'inline' }, `${t('adm.quantity')} `, quantity),
+    el('h2', {}, t('adm.priceLines')),
+    el('table', { class: 'lines' }, el('thead', {}, el('tr', {}, ...heads('adm.code', 'adm.description', 'adm.quantity', 'adm.unit'),
+      el('th', {}, t('adm.unitPriceIn', { currency: cur })), ...heads('adm.vatPercent', 'adm.amount', ''))), lines),
     add, missingBox,
-    el('label', { class: 'inline' }, `Discount (${cur}) `, discount),
+    el('label', { class: 'inline' }, `${t('adm.discountIn', { currency: cur })} `, discount),
     totals,
-    el('label', {}, 'Valid until ', validUntil),
-    el('label', {}, 'Message to the customer, on the PDF and in the email', message),
+    el('label', {}, `${t('adm.validUntil')} `, validUntil),
+    el('label', {}, t('adm.messageToCustomer'), message),
     el('p', {}, save, ' ', saveSend));
   form.addEventListener('input', refresh);
   form.addEventListener('submit', async (ev) => {
@@ -258,8 +266,8 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
     const send = (ev as SubmitEvent).submitter === saveSend;
     try {
       const ls = readLines();
-      ls.forEach((l, i) => { if (!Number.isFinite(l.factor) || !Number.isFinite(l.vatPercent)) throw new Error(`Line ${i + 1}: quantity and VAT must be numbers.`); });
-      if (send && !confirm(`Save and email quote ${q.id} to ${email.value}?`)) return;
+      ls.forEach((l, i) => { if (!Number.isFinite(l.factor) || !Number.isFinite(l.vatPercent)) throw new Error(t('adm.lineNumbers', { n: i + 1 })); });
+      if (send && !confirm(t('adm.confirmSaveSend', { id: q.id, email: email.value }))) return;
       await admin('PUT', `/quotes/${q.id}`, {
         customerName: name.value, customerEmail: email.value, quantity: Number(quantity.value), lines: ls,
         discount: minor(discount.value || '0', cur), missing, validUntil: validUntil.value, message: message.value,
@@ -267,7 +275,7 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
       if (send) await admin('POST', `/quotes/${q.id}/send`);
       if (send) { location.hash = '#quotes'; return; }
       await quoteEditPage(main, id);
-      flash(main, 'Saved. The PDF is printed again.', true);
+      flash(main, t('adm.savedPdf'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
@@ -279,12 +287,12 @@ async function labelsEditor(box: HTMLElement, productId: string, language?: stri
   const sheet = await admin<LabelSheet>('GET', `/products/${encodeURIComponent(productId)}/labels`);
   const lang = language ?? sheet.defaultLanguage;
   const langs = sheet.languages.includes(lang) ? sheet.languages : [...sheet.languages, lang];
-  const pick = el('select', {}, ...langs.map((l) => el('option', { value: l }, l))) as HTMLSelectElement;
+  const pick = el('select', {}, ...langs.map((l) => el('option', { value: l }, `${languageName(l)} (${l})`))) as HTMLSelectElement;
   pick.value = lang;
   pick.addEventListener('change', () => labelsEditor(box, productId, pick.value));
-  const newLang = input({ placeholder: 'e.g. sv', size: '5', pattern: '[a-z]{2}(-[A-Z]{2})?' });
-  const addLang = el('button', { type: 'button' }, 'Add language');
-  addLang.addEventListener('click', () => { if (/^[a-z]{2}(-[A-Z]{2})?$/.test(newLang.value)) labelsEditor(box, productId, newLang.value); else flash(box, 'A language is a code like sv or en-GB.'); });
+  const newLang = input({ placeholder: t('adm.languageExample'), size: '5', pattern: '[a-z]{2}(-[A-Z]{2})?' });
+  const addLang = el('button', { type: 'button' }, t('adm.addLanguage'));
+  addLang.addEventListener('click', () => { if (/^[a-z]{2}(-[A-Z]{2})?$/.test(newLang.value)) labelsEditor(box, productId, newLang.value); else flash(box, t('adm.languageCode')); });
 
   const fields = new Map<string, HTMLInputElement>();
   const rows = sheet.items.map((it) => {
@@ -292,30 +300,31 @@ async function labelsEditor(box: HTMLElement, productId: string, language?: stri
     const shown = fromPackage ?? it.package[sheet.defaultLanguage] ?? Object.values(it.package)[0] ?? '';
     const f = input({ value: it.edits[lang] ?? '', placeholder: shown, maxlength: '255' });
     fields.set(it.target, f);
-    return el('tr', {}, el('td', {}, it.what), el('td', {}, fromPackage ?? el('span', { class: 'hint' }, `${shown} (no ${lang} label in the package)`)), el('td', {}, f));
+    const what = it.kind === 'product' ? t('adm.productName') : it.kind === 'input' ? t('adm.option') : t('adm.choiceOf', { option: it.parent ?? '' });
+    return el('tr', {}, el('td', {}, what), el('td', {}, fromPackage ?? el('span', { class: 'hint' }, t('adm.noPackageLabel', { label: shown, language: languageName(lang) }))), el('td', {}, f));
   });
   const orphans = sheet.orphans.map((o) => {
-    const drop = el('button', { type: 'button' }, 'Remove');
+    const drop = el('button', { type: 'button' }, t('adm.remove'));
     drop.addEventListener('click', async () => {
       try {
         for (const l of Object.keys(o.edits)) await admin('PUT', `/products/${encodeURIComponent(productId)}/labels`, { target: o.target, language: l, text: '' });
         await labelsEditor(box, productId, lang);
       } catch (e) { flash(box, (e as Error).message); }
     });
-    return el('li', {}, el('code', {}, o.target), ` ${Object.entries(o.edits).map(([l, t]) => `${l}: ${t}`).join(', ')} `, drop);
+    return el('li', {}, el('code', {}, o.target), ` ${Object.entries(o.edits).map(([l, text]) => `${l}: ${text}`).join(', ')} `, drop);
   });
   const form = el('form', { class: 'labels' },
-    el('p', {}, 'Language ', pick, ' ', newLang, ' ', addLang),
-    el('p', { class: 'hint' }, `From package version ${sheet.version}. Your label wins over the package's and stays when a new version is uploaded; leave it empty to use the package's.`),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['', 'From CADrs', `Your label (${lang})`].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows)),
-    ...(orphans.length ? [el('p', { class: 'hint' }, 'Edits for options this package no longer has:'), el('ul', {}, ...orphans)] : []),
-    el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save labels')));
+    el('p', {}, `${t('adm.language')} `, pick, ' ', newLang, ' ', addLang),
+    el('p', { class: 'hint' }, t('adm.labelsHint', { version: sheet.version })),
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('', 'adm.fromCadrs'), el('th', {}, t('adm.yourLabel', { language: languageName(lang) })))), el('tbody', {}, ...rows)),
+    ...(orphans.length ? [el('p', { class: 'hint' }, t('adm.orphans')), el('ul', {}, ...orphans)] : []),
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveLabels'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      await admin('PUT', `/products/${encodeURIComponent(productId)}/labels`, { language: lang, labels: Object.fromEntries([...fields].map(([t, f]) => [t, f.value])) });
+      await admin('PUT', `/products/${encodeURIComponent(productId)}/labels`, { language: lang, labels: Object.fromEntries([...fields].map(([target, f]) => [target, f.value])) });
       await labelsEditor(box, productId, lang);
-      flash(box, 'Labels saved.', true);
+      flash(box, t('adm.labelsSaved'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
   box.replaceChildren(form);
@@ -330,25 +339,25 @@ async function productsPage(main: HTMLElement): Promise<void> {
   folder.setAttribute('webkitdirectory', '');
   const upload = async (read: () => Promise<PackageFiles>) => {
     try {
-      progress.textContent = 'Reading the package…';
+      progress.textContent = t('adm.reading');
       const pkg = await read();
       const start = await admin<{ product: string; version: string; needed: string[] }>('POST', '/packages', pkg.manifest);
       const rel = `/packages/${encodeURIComponent(start.product)}/${encodeURIComponent(start.version)}`;
       for (const [i, path] of start.needed.entries()) {
-        progress.textContent = `Sending ${i + 1} of ${start.needed.length}: ${path}`;
+        progress.textContent = t('adm.sending', { n: i + 1, count: start.needed.length, path });
         const bytes = await pkg.read(path);
         const res = await fetch(`/api/admin${rel}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
-          { method: 'PUT', headers: { 'X-CPQ-Admin': '1' }, body: bytes });
+          { method: 'PUT', headers: { 'X-CPQ-Admin': '1', 'Accept-Language': document.documentElement.lang }, body: bytes });
         if (!res.ok) {
           const error = (await res.json().catch(() => ({}))).error
-            ?? `the server refused it (HTTP ${res.status})${bytes.size > 4_000_000 ? `; at ${(bytes.size / 1e6).toFixed(1)} MB it is likely over the hotel's request limit` : ''}`;
+            ?? t('adm.refused', { status: res.status }) + (bytes.size > 4_000_000 ? t('adm.overLimit', { mb: (bytes.size / 1e6).toFixed(1) }) : '');
           throw new Error(`${path}: ${error}`);
         }
       }
       if (publish.checked) await admin('POST', `${rel}/publish`);
       progress.textContent = '';
       await productsPage(main);
-      flash(main, `${start.product} ${start.version} uploaded${publish.checked ? ' and published' : ''}; ${start.needed.length} files sent.`, true);
+      flash(main, t(publish.checked ? 'adm.uploadedPublished' : 'adm.uploaded', { product: start.product, version: start.version, count: start.needed.length }), true);
     } catch (e) { progress.textContent = ''; flash(main, (e as Error).message); }
   };
   zip.addEventListener('change', () => zip.files?.[0] && upload(() => fromZip(zip.files![0])));
@@ -356,118 +365,130 @@ async function productsPage(main: HTMLElement): Promise<void> {
 
   const list = products.map((p) => {
     const labels = el('div');
-    const editLabels = el('button', { type: 'button' }, 'Edit labels');
+    const editLabels = el('button', { type: 'button' }, t('adm.editLabels'));
     editLabels.addEventListener('click', () => labelsEditor(labels, p.id).catch((e) => flash(labels, (e as Error).message)));
     return el('div', { class: 'product' },
-      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, 'open page') : 'not published', ' ', editLabels),
+      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ', editLabels),
       labels,
-      el('table', {}, el('thead', {}, el('tr', {}, ...['Version', 'Uploaded (UTC)', 'Files', 'Size', 'Status', ''].map((h) => el('th', {}, h)))),
+      el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.version', 'adm.uploadedUtc', 'adm.files', 'adm.size', 'adm.status', ''))),
         el('tbody', {}, ...p.versions.map((v) => {
           const action = el('td', {});
-          if (v.version === p.published) action.append('Published');
+          if (v.version === p.published) action.append(t('adm.published'));
           else if (v.status === 'ready') {
-            const b = el('button', { type: 'button' }, 'Publish');
+            const b = el('button', { type: 'button' }, t('adm.publish'));
             b.addEventListener('click', async () => {
               try { await admin('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/publish`); productsPage(main); } catch (e) { flash(main, (e as Error).message); }
             });
             action.append(b);
-          } else action.append('Upload again to finish');
+          } else action.append(t('adm.uploadAgain'));
           if (v.version !== p.published) {
-            if (v.quotes > 0) action.append(' ', el('span', { class: 'hint' }, `kept: ${v.quotes} ${v.quotes === 1 ? 'quote' : 'quotes'}`));
+            if (v.quotes > 0) action.append(' ', el('span', { class: 'hint' }, t(v.quotes === 1 ? 'adm.keptQuote' : 'adm.keptQuotes', { count: v.quotes })));
             else {
-              const d = el('button', { type: 'button' }, 'Delete');
+              const d = el('button', { type: 'button' }, t('adm.delete'));
               d.addEventListener('click', async () => {
-                if (!confirm(`Delete version ${v.version} of ${p.name}? Its files that no other version uses are removed from the server.`)) return;
+                if (!confirm(t('adm.confirmDelete', { version: v.version, product: p.name }))) return;
                 try {
                   const r = await admin<{ removedFiles: number }>('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/delete`);
                   await productsPage(main);
-                  flash(main, `${p.name} ${v.version} deleted; ${r.removedFiles} files removed.`, true);
+                  flash(main, t('adm.deleted', { product: p.name, version: v.version, count: r.removedFiles }), true);
                 } catch (e) { flash(main, (e as Error).message); }
               });
               action.append(' ', d);
             }
           }
           return el('tr', {}, el('td', {}, el('code', {}, v.version)), el('td', {}, v.createdAt.slice(0, 16).replace('T', ' ')),
-            el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status), action);
+            el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status === 'ready' ? t('adm.ready') : t('adm.uploading')), action);
         }))));
   });
-  main.replaceChildren(el('h1', {}, 'Products'),
-    el('fieldset', { class: 'upload' }, el('legend', {}, 'Upload a package from CADrs'),
-      el('label', {}, '.cadrs-product file ', zip), el('label', {}, 'or a folder with product.json ', folder),
-      el('label', {}, publish, ' Publish when uploaded'), progress,
-      el('p', { class: 'hint' }, 'An interrupted upload continues where it stopped when you pick the same package again.')),
-    ...(list.length ? list : [el('p', {}, 'No products yet.')]));
+  main.replaceChildren(el('h1', {}, t('adm.products')),
+    el('fieldset', { class: 'upload' }, el('legend', {}, t('adm.uploadLegend')),
+      el('label', {}, `${t('adm.packageFile')} `, zip), el('label', {}, `${t('adm.packageFolder')} `, folder),
+      el('label', {}, publish, ` ${t('adm.publishWhenUploaded')}`), progress,
+      el('p', { class: 'hint' }, t('adm.resumeHint'))),
+    ...(list.length ? list : [el('p', {}, t('adm.noProducts'))]));
 }
+
+/** One label input per language the CPQ writes in; a label saved before languages shows in the default language. */
+function labelCells(labels: Labels | undefined, label: string | null | undefined, required = false): HTMLElement[] {
+  const all: Labels = labels && Object.keys(labels).length ? labels : label ? { [me.defaultLanguage]: label } : {};
+  return me.languages.map((l) => el('td', {}, input({ value: all[l] ?? '', class: 'label', 'data-lang': l, maxlength: '255',
+    required: required && l === me.defaultLanguage, 'aria-label': `${t('adm.label')} (${languageName(l)})` })));
+}
+const labelHeads = (key: Key) => me.languages.map((l) => el('th', {}, `${t(key)} (${l.toUpperCase()})`));
+const readLabels = (tr: HTMLTableRowElement): Labels =>
+  Object.fromEntries([...tr.querySelectorAll<HTMLInputElement>('input.label')].map((i) => [i.dataset.lang!, i.value.trim()]));
+const field = (tr: HTMLTableRowElement, cls: string) => tr.querySelector<HTMLInputElement>(`input.${cls}`)!.value.trim();
 
 async function pricesPage(main: HTMLElement): Promise<void> {
   const list = await admin<PriceList>('GET', `/price-lists/${me.priceListId}`);
   const settings = await admin<Settings>('GET', '/settings');
-  const name = input({ value: list.name || 'Default' });
+  const name = input({ value: list.name || t('adm.defaultList') });
   const currency = input({ value: list.currency, maxlength: '3', size: '4', pattern: '[A-Za-z]{3}', required: true });
   const linesBody = el('tbody');
   const discBody = el('tbody');
   const cur = () => currency.value.toUpperCase();
 
   const lineRow = (l: Partial<PriceLine> = {}) => {
-    const unit = el('select', {}, ...[['each', 'each'], ['m2', 'per m²'], ['fixed', 'once per product']].map(([v, t]) => el('option', { value: v }, t))) as HTMLSelectElement;
+    const units: [string, Key][] = [['each', 'adm.unitEach'], ['m2', 'adm.unitM2'], ['fixed', 'adm.unitOnceProduct']];
+    const unit = el('select', {}, ...units.map(([v, k]) => el('option', { value: v }, t(k)))) as HTMLSelectElement;
     unit.value = l.unit ?? 'each';
     const tr = el('tr', {},
       el('td', {}, input({ value: l.code ?? '', class: 'code', required: true })),
-      el('td', {}, input({ value: l.label ?? '' })),
+      ...labelCells(l.labels, l.label),
       el('td', {}, unit),
-      el('td', {}, input({ value: l.amount === undefined ? '' : major(l.amount, list.currency), class: 'n', inputmode: 'decimal', required: true })),
-      el('td', {}, input({ value: String(l.vatPercent ?? settings.defaultVatPercent ?? 25.5), class: 'n', inputmode: 'decimal', size: '5' })),
+      el('td', {}, input({ value: l.amount === undefined ? '' : major(l.amount, list.currency), class: 'n amount', inputmode: 'decimal', required: true })),
+      el('td', {}, input({ value: String(l.vatPercent ?? settings.defaultVatPercent ?? 25.5), class: 'n vat', inputmode: 'decimal', size: '5' })),
       removeCell());
     linesBody.append(tr);
   };
   const discRow = (d: Partial<Discount> = {}) => {
-    const kind = el('select', {}, el('option', { value: 'percent' }, '%'), el('option', { value: 'amount' }, 'amount')) as HTMLSelectElement;
+    const kind = el('select', {}, el('option', { value: 'percent' }, '%'), el('option', { value: 'amount' }, t('adm.amountKind'))) as HTMLSelectElement;
     kind.value = d.amount !== undefined ? 'amount' : 'percent';
     discBody.append(el('tr', {},
-      el('td', {}, input({ value: d.label ?? '' })),
-      el('td', {}, el('div', { class: 'pair' }, input({ value: d.amount !== undefined ? major(d.amount, list.currency) : String(d.percent ?? ''), class: 'n', inputmode: 'decimal', required: true }), kind)),
-      el('td', {}, input({ value: major(d.minNet ?? 0, list.currency), class: 'n', inputmode: 'decimal' })),
+      ...labelCells(d.labels, d.label),
+      el('td', {}, el('div', { class: 'pair' }, input({ value: d.amount !== undefined ? major(d.amount, list.currency) : String(d.percent ?? ''), class: 'n value', inputmode: 'decimal', required: true }), kind)),
+      el('td', {}, input({ value: major(d.minNet ?? 0, list.currency), class: 'n min', inputmode: 'decimal' })),
       removeCell()));
   };
   list.lines.forEach((l) => lineRow(l));
   list.discounts.forEach((d) => discRow(d));
-  const addLine = el('button', { type: 'button' }, 'Add price line');
+  const addLine = el('button', { type: 'button' }, t('adm.addPriceLine'));
   addLine.addEventListener('click', () => lineRow());
-  const addDisc = el('button', { type: 'button' }, 'Add discount');
+  const addDisc = el('button', { type: 'button' }, t('adm.addDiscount'));
   addDisc.addEventListener('click', () => discRow());
 
   const form = el('form', {},
-    el('h1', {}, 'Prices'),
-    el('p', { class: 'hint' }, 'A BOM row is priced by its priceCode (or part number); BASE is added once per product; extras use their own code. Amounts exclude VAT.'),
-    el('label', {}, 'Name ', name), ' ', el('label', {}, 'Currency ', currency),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['Code', 'Label', 'Unit', 'Amount', 'VAT %', ''].map((h) => el('th', {}, h)))), linesBody), addLine,
-    el('h2', {}, 'Discounts'),
-    el('p', { class: 'hint' }, 'Applied when the order total excluding VAT reaches the minimum. Several that apply add up.'),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['Label', 'Discount', 'Minimum order', ''].map((h) => el('th', {}, h)))), discBody), addDisc,
-    el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save prices')));
+    el('h1', {}, t('adm.prices')),
+    el('p', { class: 'hint' }, t('adm.pricesHint')),
+    el('label', {}, `${t('adm.name')} `, name), ' ', el('label', {}, `${t('adm.currency')} `, currency),
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.label'), ...heads('adm.unit', 'adm.amount', 'adm.vatPercent', ''))), linesBody), addLine,
+    el('h2', {}, t('adm.discounts')),
+    el('p', { class: 'hint' }, t('adm.discountsHint')),
+    el('table', {}, el('thead', {}, el('tr', {}, ...labelHeads('adm.label'), ...heads('adm.discount', 'adm.minimumOrder', ''))), discBody), addDisc,
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.savePrices'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
       const c = cur();
-      const lines = [...linesBody.rows].map((tr) => {
-        const [code, label, amount, vat] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
-        return { code, label, unit: tr.querySelector('select')!.value, amount: minor(amount, c), vatPercent: Number(vat.replace(',', '.')) };
-      });
+      const lines = [...linesBody.rows].map((tr) => ({
+        code: field(tr, 'code'), labels: readLabels(tr), unit: tr.querySelector('select')!.value,
+        amount: minor(field(tr, 'amount'), c), vatPercent: Number(field(tr, 'vat').replace(',', '.')),
+      }));
       const discounts = [...discBody.rows].map((tr) => {
-        const [label, value, min] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
+        const value = field(tr, 'value');
         const kind = tr.querySelector('select')!.value;
-        return { label, minNet: minor(min || '0', c), ...(kind === 'amount' ? { amount: minor(value, c) } : { percent: Number(value.replace(',', '.')) }) };
+        return { labels: readLabels(tr), minNet: minor(field(tr, 'min') || '0', c), ...(kind === 'amount' ? { amount: minor(value, c) } : { percent: Number(value.replace(',', '.')) }) };
       });
       await admin('PUT', `/price-lists/${me.priceListId}`, { name: name.value, currency: c, lines, discounts });
       await pricesPage(main);
-      flash(main, 'Prices saved.', true);
+      flash(main, t('adm.pricesSaved'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
 }
 
 function removeCell(): HTMLElement {
-  const b = el('button', { type: 'button', class: 'link', title: 'Remove' }, '✕');
+  const b = el('button', { type: 'button', class: 'link', title: t('adm.remove') }, '✕');
   b.addEventListener('click', () => b.closest('tr')!.remove());
   return el('td', {}, b);
 }
@@ -478,37 +499,37 @@ async function extrasPage(main: HTMLElement): Promise<void> {
   const priced = new Map(prices.lines.map((l) => [l.code, l]));
   const body = el('tbody');
   const row = (x: Partial<Extra> = {}) => {
-    const product = el('select', {}, el('option', { value: '' }, 'All products'), ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
+    const product = el('select', { class: 'product' }, el('option', { value: '' }, t('adm.allProducts')), ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
     product.value = x.productId ?? '';
-    const always = el('select', { class: 'always' }, el('option', { value: '' }, 'Customer chooses'), el('option', { value: '1' }, 'Always included')) as HTMLSelectElement;
+    const always = el('select', { class: 'always' }, el('option', { value: '' }, t('adm.customerChooses')), el('option', { value: '1' }, t('adm.alwaysIncluded'))) as HTMLSelectElement;
     always.value = x.always ? '1' : '';
     const line = x.code ? priced.get(x.code) : undefined;
     body.append(el('tr', {},
       el('td', {}, input({ value: x.code ?? '', class: 'code', required: true })),
-      el('td', {}, input({ value: x.label ?? '', required: true })),
+      ...labelCells(x.labels, x.label, true),
       el('td', {}, product),
       el('td', {}, always),
-      el('td', {}, x.code ? (line ? money(line.amount, prices.currency) : el('span', { class: 'error' }, 'no price line: not shown')) : ''),
+      el('td', {}, x.code ? (line ? money(line.amount, prices.currency) : el('span', { class: 'error' }, t('adm.noPriceLine'))) : ''),
       removeCell()));
   };
   extras.forEach((x) => row(x));
-  const add = el('button', { type: 'button' }, 'Add extra');
+  const add = el('button', { type: 'button' }, t('adm.addExtra'));
   add.addEventListener('click', () => row());
   const form = el('form', {},
-    el('h1', {}, 'Extras'),
-    el('p', { class: 'hint' }, 'Commercial options the customer can add, such as delivery or assembly. Each is priced by the price line with the same code; one without a price line is not offered. An always included extra is added to every quote of the product it is offered on, and the customer cannot leave it out.'),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['Code', 'Label for the customer', 'Offered on', 'In the quote', 'Price', ''].map((h) => el('th', {}, h)))), body), add,
-    el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save extras')));
+    el('h1', {}, t('adm.extras')),
+    el('p', { class: 'hint' }, t('adm.extrasHint')),
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.labelForCustomer'), ...heads('adm.offeredOn', 'adm.inQuote', 'adm.price', ''))), body), add,
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveExtras'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      const list = [...body.rows].map((tr) => {
-        const [code, label] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
-        return { code, label, productId: tr.querySelector('select')!.value || null, always: tr.querySelector<HTMLSelectElement>('select.always')!.value === '1' };
-      });
+      const list = [...body.rows].map((tr) => ({
+        code: field(tr, 'code'), labels: readLabels(tr),
+        productId: tr.querySelector<HTMLSelectElement>('select.product')!.value || null, always: tr.querySelector<HTMLSelectElement>('select.always')!.value === '1',
+      }));
       await admin('PUT', '/options', list);
       await extrasPage(main);
-      flash(main, 'Extras saved.', true);
+      flash(main, t('adm.extrasSaved'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
@@ -517,7 +538,7 @@ async function extrasPage(main: HTMLElement): Promise<void> {
 async function settingsPage(main: HTMLElement): Promise<void> {
   const s = await admin<Settings>('GET', '/settings');
   const field = (key: string, label: string, attrs: Attrs = {}) => el('label', {}, label, input({ name: key, value: s[key] ?? '', ...attrs }));
-  const area = (key: string, label: string) => { const t = el('textarea', { name: key, rows: '3' }) as HTMLTextAreaElement; t.value = s[key] ?? ''; return el('label', {}, label, t); };
+  const area = (key: string, label: string) => { const box = el('textarea', { name: key, rows: '3' }) as HTMLTextAreaElement; box.value = s[key] ?? ''; return el('label', {}, label, box); };
   const auto = input({ type: 'checkbox', name: 'autoSendQuotes', checked: s.autoSendQuotes === '1' });
   const select = (key: string, choices: [string, string][], value: string | undefined) => {
     const box = el('select', { name: key }) as HTMLSelectElement;
@@ -525,26 +546,28 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     box.value = value ?? choices[0][0];
     return box;
   };
+  // quoteTerms<Lang> (quoteTermsFi) for every language but English, as the server's SettingsRepository::termsKey().
+  const termsKey = (l: string) => `quoteTerms${l.charAt(0).toUpperCase()}${l.slice(1)}`;
   const form = el('form', { class: 'settings' },
-    el('h1', {}, 'Settings'),
-    el('h2', {}, 'Seller, on the quote PDF'),
-    field('sellerName', 'Company name'), area('sellerAddress', 'Address'), field('sellerEmail', 'Email', { type: 'email' }),
-    field('sellerPhone', 'Phone'), field('sellerVatId', 'VAT ID'),
-    el('h2', {}, 'Quotes'),
-    field('orderHandlerEmail', 'Order handler email: gets every quote request and acceptance', { type: 'email' }),
-    el('label', {}, 'Order handler email language', select('orderHandlerLanguage', [['en', 'English'], ['fi', 'Finnish']], s.orderHandlerLanguage)),
-    field('quoteValidDays', 'Valid for (days)', { type: 'number', min: '1' }),
-    el('label', { class: 'check' }, auto, ' Email the quote to the customer at once (otherwise you check and send it from Quotes; quotes with unpriced items always wait)'),
-    area('quoteTerms', 'Terms printed on the quote'),
-    area('quoteTermsFi', 'Terms on Finnish quotes (empty: the terms above)'),
-    el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save settings')));
+    el('h1', {}, t('adm.settings')),
+    el('h2', {}, t('adm.sellerHeading')),
+    field('sellerName', t('adm.companyName')), area('sellerAddress', t('adm.address')), field('sellerEmail', t('adm.email'), { type: 'email' }),
+    field('sellerPhone', t('adm.phone')), field('sellerVatId', t('adm.vatId')),
+    el('h2', {}, t('adm.quotes')),
+    field('orderHandlerEmail', t('adm.orderHandlerEmail'), { type: 'email' }),
+    el('label', {}, t('adm.orderHandlerLanguage'), select('orderHandlerLanguage', me.languages.map((l) => [l, languageName(l)]), s.orderHandlerLanguage)),
+    field('quoteValidDays', t('adm.validDays'), { type: 'number', min: '1' }),
+    el('label', { class: 'check' }, auto, ` ${t('adm.autoSend')}`),
+    area('quoteTerms', t('adm.terms')),
+    ...me.languages.filter((l) => l !== 'en').map((l) => area(termsKey(l), t('adm.termsIn', { language: languageName(l) }))),
+    el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveSettings'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const data: Record<string, string | boolean> = {};
     for (const f of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[name]')) data[f.name] = f instanceof HTMLInputElement && f.type === 'checkbox' ? f.checked : f.value;
-    try { await admin('PUT', '/settings', data); flash(form, 'Settings saved.', true); } catch (e) { flash(form, (e as Error).message); }
+    try { await admin('PUT', '/settings', data); flash(form, t('adm.settingsSaved'), true); } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
 }
 
-start().catch((e) => { root.textContent = `The admin page could not start: ${(e as Error).message}`; });
+start().catch((e) => { root.textContent = t('adm.startFailed', { error: (e as Error).message }); });

@@ -9,17 +9,20 @@ use Cpq\Core\ManifestError;
 use Cpq\Core\Money;
 use Cpq\Core\Pdf;
 use Cpq\Core\Pricing;
-use Cpq\Core\QuoteText;
+use Cpq\Core\I18n;
 use Cpq\Core\Rules;
 use Cpq\Core\ValueLimits;
 
 // ValueLimits: CADrs's checks and messages
 $l = new ValueLimits(3.0, 30.0);
-check($l->check(40.0, 'length') === '40 mm is above the maximum, 30 mm', 'above the maximum, as CADrs says it');
+$en = new I18n('en');
+$fi = new I18n('fi');
+check($en->msg($l->check(40.0, 'length')) === '40 mm is above the maximum, 30 mm', 'above the maximum, as CADrs says it');
+check($fi->msg($l->check(40.5, 'length')) === '40,5 mm on yli maksimin 30 mm', 'the same in Finnish, with a decimal comma');
 check($l->check(30.0 + 1e-12, 'length') === null, 'ends included, up to rounding');
-check((new ValueLimits(null, null, [3.0, 5.0]))->check(4.0, 'length') === '4 mm is not one of the allowed values (3 mm, 5 mm)', 'allowed values');
-check((new ValueLimits(10.0, 5.0))->problem('angle') === 'the minimum, 10 deg, is above the maximum, 5 deg', 'minimum above maximum');
-check((new ValueLimits(0.0, 10.0, [20.0]))->problem('number') === 'an allowed value: 20 is above the maximum, 10', 'allowed value outside the range');
+check($en->msg((new ValueLimits(null, null, [3.0, 5.0]))->check(4.0, 'length')) === '4 mm is not one of the allowed values (3 mm, 5 mm)', 'allowed values');
+check($en->msg((new ValueLimits(10.0, 5.0))->problem('angle')) === 'the minimum, 10 deg, is above the maximum, 5 deg', 'minimum above maximum');
+check($en->msg((new ValueLimits(0.0, 10.0, [20.0]))->problem('number')) === 'an allowed value: 20 is above the maximum, 10', 'allowed value outside the range');
 
 // Rules: the core test from CADrs's spec (docs/work/studio/config-rules.md)
 $inputs = [
@@ -198,7 +201,7 @@ throws(fn () => Cpq\Core\QuoteEdit::apply($base + ['lines' => [['label' => 'X', 
     InvalidArgumentException::class, 'a unit price must be whole minor units');
 
 // Quote language
-$fiText = new QuoteText('fi');
-check(QuoteText::supported('fi-FI') === 'fi' && QuoteText::supported('sv') === 'en', 'quote language falls back to English');
-check($fiText->money(123450, 'EUR') === '1 234,50 €' && $fiText->money(-500, 'SEK') === '-5,00 SEK' && (new QuoteText('en'))->money(123450, 'EUR') === '1 234.50 EUR', 'money per language');
+$fiText = new I18n('fi');
+check(I18n::supported('fi-FI') === 'fi' && I18n::supported('sv') === 'en', 'quote language falls back to English');
+check($fiText->money(123450, 'EUR') === '1 234,50 €' && $fiText->money(-500, 'SEK') === '-5,00 SEK' && (new I18n('en'))->money(123450, 'EUR') === '1 234.50 EUR', 'money per language');
 check($fiText->date('2026-03-05') === '5.3.2026' && $fiText->number(25.5) === '25,5' && $fiText->vatId('FI12345678') === 'ALV-numero FI12345678', 'Finnish dates, numbers, VAT id');

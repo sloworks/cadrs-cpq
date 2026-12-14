@@ -29,7 +29,7 @@ final class PackageService
 
         if ($existing !== null) {
             if ($existing['manifest_sha'] !== $sha) {
-                throw new UploadError("Version {$m->version()} of {$m->id()} already exists with a different manifest. Give the new package a new version.");
+                throw new UploadError('upload.versionExists', ['version' => $m->version(), 'product' => $m->id()]);
             }
         } else {
             $this->db->beginTransaction();
@@ -65,7 +65,7 @@ final class PackageService
         $q->execute([$product, $version, $path]);
         $row = $q->fetch();
         if ($row === false) {
-            throw new UploadError("$path is not in the manifest of $product $version.");
+            throw new UploadError('upload.notInManifest', ['path' => $path, 'product' => $product, 'version' => $version]);
         }
         $this->files->put($tmpFile, $row['sha256'], (int) $row['size']);
         $this->db->prepare('INSERT INTO blobs (sha256, size, created_at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?)')
@@ -78,7 +78,7 @@ final class PackageService
     {
         $row = $this->versionRow($product, $version);
         if ($row === null || $row['status'] !== 'ready') {
-            throw new UploadError("$product $version is not fully uploaded yet.");
+            throw new UploadError('upload.notComplete', ['product' => $product, 'version' => $version]);
         }
         // Conditional so a version deleted since the check above is not published.
         $this->db->prepare("UPDATE products SET published_version = ? WHERE id = ? AND EXISTS (SELECT 1 FROM package_versions WHERE product_id = ? AND version = ? AND status = 'ready')")
@@ -108,7 +108,7 @@ final class PackageService
                 AND NOT EXISTS (SELECT 1 FROM quotes WHERE product_id = ? AND version = ?)');
             $del->execute([$product, $version, $product, $version, $product, $version]);
             if ($del->rowCount() === 0) {
-                throw new UploadError($this->whyKept($product, $version));
+                throw $this->whyKept($product, $version);
             }
             $this->db->prepare('DELETE FROM package_files WHERE product_id = ? AND version = ?')->execute([$product, $version]);
             $this->db->commit();
@@ -138,15 +138,15 @@ final class PackageService
         return $removed;
     }
 
-    private function whyKept(string $product, string $version): string
+    private function whyKept(string $product, string $version): UploadError
     {
         $q = $this->db->prepare('SELECT COUNT(*) FROM quotes WHERE product_id = ? AND version = ?');
         $q->execute([$product, $version]);
         $quotes = (int) $q->fetchColumn();
         if ($quotes > 0) {
-            return "$product $version cannot be deleted: $quotes " . ($quotes === 1 ? 'quote refers' : 'quotes refer') . ' to it.';
+            return new UploadError($quotes === 1 ? 'upload.quoteRefers' : 'upload.quotesRefer', ['product' => $product, 'version' => $version, 'count' => $quotes]);
         }
-        return "$product $version is published. Publish another version before deleting it.";
+        return new UploadError('upload.published', ['product' => $product, 'version' => $version]);
     }
 
     public function publishedManifest(string $product): ?Manifest

@@ -5,10 +5,10 @@ namespace Cpq\Http;
 
 use Cpq\Core\Bom;
 use Cpq\Core\Configurator;
+use Cpq\Core\I18n;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
-use Cpq\Core\ManifestError;
-use Cpq\Core\QuoteText;
+use Cpq\Core\UserError;
 use Cpq\Infra\AdminAuth;
 use Cpq\Infra\FileStore;
 use Cpq\Infra\LabelRepository;
@@ -23,6 +23,7 @@ use Cpq\Infra\UploadError;
 /**
  * JSON API. Kept free of globals so tests can call handle() directly and a
  * WordPress plugin can later wrap the same class.
+ * Messages come in the language of ?lang=, else the Accept-Language header the pages send (I18n::fromRequest).
  *
  * Public:
  *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
@@ -33,7 +34,7 @@ use Cpq\Infra\UploadError;
  *   GET  /api/quotes/{id}/pdf?t=<secret>
  *   POST /api/quotes/{id}/accept                    {t}
  * Admin sign-in (no session needed):
- *   GET  /api/admin/me                              {signedIn, email, needsSetup, priceListId}
+ *   GET  /api/admin/me                              {signedIn, email, needsSetup, priceListId, languages, defaultLanguage}
  *   POST /api/admin/setup                           {token, email, password}: the first admin, with the config's admin token
  *   POST /api/admin/login                           {email, password} -> session cookie
  *   POST /api/admin/logout
@@ -46,9 +47,9 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
  *   GET  /api/admin/price-lists/{id}
- *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}
+ *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}; each line and discount has labels: {en, fi}
  *   GET  /api/admin/options                         commercial options
- *   PUT  /api/admin/options                         [{code, label, productId?, always?}]
+ *   PUT  /api/admin/options                         [{code, labels: {en, fi}, productId?, always?}]
  *   GET  /api/admin/settings
  *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults
  *   GET  /api/admin/quotes
@@ -66,14 +67,19 @@ final class App
     private SettingsRepository $settings;
     private AdminAuth $auth;
     private QuoteService $quotes;
+    /** The language of this request's messages. */
+    private I18n $t;
+    private string $defaultLanguage;
 
     /** @param array<string,mixed> $config */
     public function __construct(private readonly \PDO $db, private readonly array $config, PackageService $packages, FileStore $files, Mailer $mailer)
     {
         $this->packages = $packages;
-        $this->prices = new PriceRepository($db);
+        $this->defaultLanguage = I18n::supported((string) ($config['defaultLanguage'] ?? 'en'));
+        $this->t = new I18n($this->defaultLanguage);
+        $this->prices = new PriceRepository($db, $this->defaultLanguage);
         $this->labels = new LabelRepository($db);
-        $this->options = new OptionRepository($db);
+        $this->options = new OptionRepository($db, $this->defaultLanguage);
         $this->settings = new SettingsRepository($db);
         $this->auth = new AdminAuth($db);
         $this->quotes = new QuoteService($db, $files, $mailer, $this->settings, (string) ($config['baseUrl'] ?? ''));
@@ -86,6 +92,7 @@ final class App
      */
     public function handle(string $method, string $path, array $query, array $headers, string $body, ?string $bodyFile = null): Response
     {
+        $this->t = new I18n(I18n::fromRequest($query['lang'] ?? null, $headers['accept-language'] ?? null, $this->defaultLanguage));
         try {
             $path = '/' . trim($path, '/');
             if (str_starts_with($path, '/api/admin/')) {
@@ -94,7 +101,7 @@ final class App
                     return $this->signIn($method, $sub, $headers, $body);
                 }
                 if (!$this->isAdmin($method, $headers)) {
-                    return Response::error('Sign in as admin.', 401);
+                    return $this->error('err.signIn', 401);
                 }
                 return $this->admin($method, $sub, $body, $bodyFile, $this->auth->session($this->sessionCookie($headers)) ?? 'admin token');
             }
@@ -104,10 +111,20 @@ final class App
             if (preg_match('#^/api/quotes/([A-Za-z0-9]+)(/pdf|/accept)?$#', $path, $m)) {
                 return $this->customerQuote($method, $m[1], $m[2] ?? '', $query, $body);
             }
-            return Response::error('Not found.', 404);
-        } catch (ManifestError | UploadError | \InvalidArgumentException | \JsonException $e) {
+            return $this->error('err.notFound', 404);
+        } catch (UserError $e) {
+            return Response::error($e->in($this->t), 422);
+        } catch (\JsonException $e) {
+            return $this->error('err.badJson', 422, ['reason' => $e->getMessage()]);
+        } catch (\InvalidArgumentException $e) {
             return Response::error($e->getMessage(), 422);
         }
+    }
+
+    /** @param array<string,mixed> $vars */
+    private function error(string $key, int $status, array $vars = []): Response
+    {
+        return Response::error($this->t->t($key, $vars), $status);
     }
 
     /** @param array<string,string> $headers */
@@ -116,7 +133,7 @@ final class App
         if ($method === 'GET' && preg_match('#^/files/([A-Za-z0-9._-]+)/(.+)$#', $rest, $m)) {
             $file = $this->packages->filePath($id, $m[1], $m[2]);
             if ($file === null || !is_file($file)) {
-                return Response::error('Not found.', 404);
+                return $this->error('err.notFound', 404);
             }
             $type = str_ends_with($m[2], '.glb') ? 'model/gltf-binary' : (str_ends_with($m[2], '.json') ? 'application/json' : (str_ends_with($m[2], '.png') ? 'image/png' : 'application/octet-stream'));
             // Package versions never change, so files can be cached for good.
@@ -129,26 +146,26 @@ final class App
 
         $manifest = $this->packages->publishedManifest($id);
         if ($manifest === null) {
-            return Response::error('No published product with this id.', 404);
+            return $this->error('err.noProduct', 404);
         }
 
         if ($method === 'GET' && $rest === '') {
-            return Response::json($this->publicConfig($manifest, (string) ($query['lang'] ?? $this->config['defaultLanguage'] ?? 'en')));
+            return Response::json($this->publicConfig($manifest, $this->t->language));
         }
         if ($method === 'POST' && $rest === '/check') {
-            return Response::json($this->check($manifest, $this->jsonBody($body)));
+            return Response::json($this->check($manifest, $this->jsonBody($body), $this->t->language));
         }
         if ($method === 'POST' && $rest === '/quotes') {
             return $this->createQuote($manifest, $this->jsonBody($body));
         }
-        return Response::error('Not found.', 404);
+        return $this->error('err.notFound', 404);
     }
 
     /** @return array<string,mixed> */
     private function publicConfig(Manifest $m, string $lang): array
     {
         $over = $this->labels->overrides($m->id());
-        $fallback = (string) ($this->config['defaultLanguage'] ?? 'en');
+        $fallback = $this->defaultLanguage;
         $inputs = [];
         foreach ($m->inputs as $id => $in) {
             $label = Labels::merge($in['label'] ?? null, $over["input:$id"] ?? [], $fallback);
@@ -178,20 +195,22 @@ final class App
             'inputs' => $inputs,
             'rules' => $rules,
             'combinations' => array_values(array_filter($m->combinations, fn ($c) => in_array($c['key'], $m->builtKeys(), true))),
-            'currency' => $this->priceList()['currency'] ?? null,
-            'options' => $this->offeredOptions($m->id()),
+            'currency' => $this->priceList($lang)['currency'] ?? null,
+            'options' => $this->offeredOptions($m->id(), $lang),
+            'languages' => I18n::LANGUAGES,
         ];
     }
 
-    /** Commercial options offered on this product that have a price line. @return list<array{code:string,label:string,amount:int,always:bool}> */
-    private function offeredOptions(string $productId): array
+    /** Commercial options offered on this product that have a price line, labelled in $lang. @return list<array{code:string,label:string,amount:int,always:bool}> */
+    private function offeredOptions(string $productId, string $lang): array
     {
         $list = $this->prices->get((string) ($this->config['priceList'] ?? 'default'));
         $amounts = array_column($list['lines'] ?? [], 'amount', 'code');
         $out = [];
         foreach ($this->options->forProduct($productId) as $o) {
             if (isset($amounts[$o['code']])) {
-                $out[] = ['code' => $o['code'], 'label' => $o['label'], 'amount' => (int) $amounts[$o['code']], 'always' => $o['always']];
+                $out[] = ['code' => $o['code'], 'label' => Labels::pick($o['labels'], $lang, $this->defaultLanguage) ?? $o['code'],
+                    'amount' => (int) $amounts[$o['code']], 'always' => $o['always']];
             }
         }
         return $out;
@@ -204,7 +223,7 @@ final class App
     private function describe(Manifest $m, array $values, string $lang): array
     {
         $out = [];
-        $t = new QuoteText($lang);
+        $t = new I18n($lang);
         foreach ($this->publicConfig($m, $lang)['inputs'] as $in) {
             $v = $values[$in['id']] ?? null;
             $text = match ($in['type']) {
@@ -224,10 +243,11 @@ final class App
         return $out;
     }
 
-    /** @param array<string,mixed> $req @return array<string,mixed> */
-    private function check(Manifest $m, array $req): array
+    /** @param array<string,mixed> $req @return array<string,mixed> messages, price line and extra labels in $lang */
+    private function check(Manifest $m, array $req, string $lang): array
     {
-        $result = (new Configurator($m))->check((array) ($req['values'] ?? []));
+        $labels = array_column($this->publicConfig($m, $lang)['inputs'], 'label', 'id');
+        $result = (new Configurator($m))->check((array) ($req['values'] ?? []), $lang, $labels);
         if (!$result['ok']) {
             return $result;
         }
@@ -239,10 +259,10 @@ final class App
         $result['bom'] = $bom;
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
-        $pl = $this->priceList();
+        $pl = $this->priceList($lang);
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));
-            $result['extras'] = array_values(array_column(array_filter($this->offeredOptions($m->id()),
+            $result['extras'] = array_values(array_column(array_filter($this->offeredOptions($m->id(), $lang),
                 fn ($o) => $o['always'] || in_array($o['code'], $chosen, true)), 'code'));
             $result['price'] = ['currency' => $pl['currency']] + $pl['pricing']->quote(
                 $bom['bom'] ?? [],
@@ -258,17 +278,17 @@ final class App
     {
         $name = trim((string) ($req['name'] ?? ''));
         $email = trim((string) ($req['email'] ?? ''));
+        // The quote, its labels and its emails are in the page's language; labels are keyed by base language (fi), browsers send fi-FI.
+        $lang = I18n::supported((string) ($req['language'] ?? $this->t->language));
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return Response::error('Enter your name and a valid email address.', 422);
+            return $this->error('err.nameEmail', 422);
         }
         // The server always recalculates; the browser's price is only a preview.
-        $checked = $this->check($m, $req);
+        $checked = $this->check($m, $req, $lang);
         if (!$checked['ok'] || !isset($checked['price'])) {
-            return Response::json(['error' => 'This configuration cannot be quoted.', 'messages' => $checked['messages']], 422);
+            return Response::json(['error' => $this->t->t('err.cannotQuote'), 'messages' => $checked['messages']], 422);
         }
         $quantity = max(1, min(100000, (int) ($req['quantity'] ?? 1)));
-        // Labels are keyed by base language (fi), browsers send fi-FI.
-        $lang = strtolower(substr((string) ($req['language'] ?? $this->config['defaultLanguage'] ?? 'en'), 0, 2));
         $created = $this->quotes->create([
             'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '',
             'values' => $checked['values'], 'extras' => $checked['extras'], 'quantity' => $quantity,
@@ -313,18 +333,20 @@ final class App
         $token = (string) ($query['t'] ?? '');
         if ($method === 'GET' && $rest === '/pdf') {
             $pdf = $this->quotes->pdfForCustomer($id, $token);
-            return $pdf === null ? Response::error('This link is not valid.', 404) : self::pdf($pdf, $id);
+            return $pdf === null ? $this->error('err.badLink', 404) : $this->pdf($pdf, $id);
         }
         if ($method === 'GET' && $rest === '') {
             $view = $this->quotes->forCustomer($id, $token);
-            return $view === null ? Response::error('This link is not valid.', 404) : Response::json($view);
+            return $view === null ? $this->error('err.badLink', 404) : Response::json($view);
         }
-        return Response::error('Not found.', 404);
+        return $this->error('err.notFound', 404);
     }
 
-    private static function pdf(string $bytes, string $id): Response
+    /** The PDF, named in the quote's language. */
+    private function pdf(string $bytes, string $id): Response
     {
-        return new Response(200, $bytes, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"quote-$id.pdf\"", 'Cache-Control' => 'private, no-store']);
+        $name = (new I18n($this->quotes->language($id)))->t('file', ['id' => $id]);
+        return new Response(200, $bytes, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"$name\"", 'Cache-Control' => 'private, no-store']);
     }
 
     /** @param array<string,string> $headers */
@@ -334,10 +356,10 @@ final class App
         if ($method === 'GET' && $path === '/me') {
             $email = $this->auth->session($cookie);
             return Response::json(['signedIn' => $email !== null, 'email' => $email, 'needsSetup' => !$this->auth->hasUsers(),
-                'priceListId' => (string) ($this->config['priceList'] ?? 'default')]);
+                'priceListId' => (string) ($this->config['priceList'] ?? 'default'), 'languages' => I18n::LANGUAGES, 'defaultLanguage' => $this->defaultLanguage]);
         }
         if ($method !== 'POST') {
-            return Response::error('Not found.', 404);
+            return $this->error('err.notFound', 404);
         }
         if ($path === '/logout') {
             $this->auth->logout($cookie);
@@ -346,24 +368,24 @@ final class App
         $b = $this->jsonBody($body);
         if ($path === '/setup') {
             if ($this->auth->hasUsers()) {
-                return Response::error('An admin already exists. Sign in instead.', 409);
+                return $this->error('err.adminExists', 409);
             }
             $hash = (string) ($this->config['adminTokenSha256'] ?? '');
             $typed = (string) ($b['token'] ?? '');
             if (preg_match('/^[0-9a-f]{64}$/', $hash) !== 1) {
-                return Response::error('adminTokenSha256 in config.php must be the 64-character sha256 of the token, not the command that makes it.', 500);
+                return $this->error('err.tokenHashConfig', 500);
             }
             if (hash_equals($hash, strtolower($typed))) {
-                return Response::error('Type the token itself here, not its sha256 from config.php.', 401);
+                return $this->error('err.tokenIsHash', 401);
             }
             if (!hash_equals($hash, hash('sha256', $typed))) {
-                return Response::error('The setup token does not match adminTokenSha256 in config.php.', 401);
+                return $this->error('err.tokenWrong', 401);
             }
             $this->auth->addUser((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
         }
         $token = $this->auth->login((string) ($b['email'] ?? ''), (string) ($b['password'] ?? ''));
         if ($token === null) {
-            return Response::error('Wrong email or password, or too many tries: wait 15 minutes.', 401);
+            return $this->error('err.login', 401);
         }
         return new Response(200, '{"ok":true}', ['Content-Type' => 'application/json', 'Set-Cookie' => $this->cookie($token, AdminAuth::sessionSeconds())]);
     }
@@ -416,10 +438,10 @@ final class App
         if ($method === 'POST' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/delete$#', $path, $m)) {
             try {
                 return Response::json(['deleted' => $m[2], 'removedFiles' => $this->packages->delete($m[1], $m[2])]);
-            } catch (\OutOfBoundsException $e) {
-                return Response::error($e->getMessage(), 404);
+            } catch (\OutOfBoundsException) {
+                return $this->error('err.noVersion', 404, ['product' => $m[1], 'version' => $m[2]]);
             } catch (UploadError $e) {
-                return Response::error($e->getMessage(), 409);
+                return Response::error($e->in($this->t), 409);
             }
         }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
@@ -430,7 +452,7 @@ final class App
         }
         if ($method === 'GET' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
             $labels = $this->labelSheet($m[1]);
-            return $labels === null ? Response::error('This product has no package yet.', 404) : Response::json($labels);
+            return $labels === null ? $this->error('err.noPackage', 404) : Response::json($labels);
         }
         if ($method === 'GET' && $path === '/products') {
             return Response::json($this->packages->products());
@@ -457,20 +479,20 @@ final class App
         }
         if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
             $quote = $this->quotes->forAdmin($m[1]);
-            return $quote === null ? Response::error('Not found.', 404) : Response::json($quote);
+            return $quote === null ? $this->error('err.notFound', 404) : Response::json($quote);
         }
         if ($method === 'PUT' && preg_match('#^/quotes/([A-Za-z0-9]+)$#', $path, $m)) {
             return Response::json($this->quotes->edit($m[1], $this->jsonBody($body), $adminEmail));
         }
         if ($method === 'GET' && preg_match('#^/quotes/([A-Za-z0-9]+)/pdf$#', $path, $m)) {
             $pdf = $this->quotes->pdf($m[1]);
-            return $pdf === null ? Response::error('Not found.', 404) : self::pdf($pdf, $m[1]);
+            return $pdf === null ? $this->error('err.notFound', 404) : $this->pdf($pdf, $m[1]);
         }
         if ($method === 'POST' && preg_match('#^/quotes/([A-Za-z0-9]+)/send$#', $path, $m)) {
             try {
                 $this->quotes->send($m[1]);
             } catch (\RuntimeException $e) {
-                return Response::error('The email could not be sent: ' . $e->getMessage(), 502);
+                return $this->error('err.mailFailed', 502, ['reason' => $e->getMessage()]);
             }
             return Response::json(['ok' => true]);
         }
@@ -478,7 +500,7 @@ final class App
             $this->prices->save($m[1], $this->jsonBody($body), (float) ($this->config['defaultVatPercent'] ?? 25.5));
             return Response::json(['ok' => true]);
         }
-        return Response::error('Not found.', 404);
+        return $this->error('err.notFound', 404);
     }
 
     /**
@@ -501,17 +523,18 @@ final class App
         if ($manifest === null) {
             return null;
         }
-        $fallback = (string) ($this->config['defaultLanguage'] ?? 'en');
+        $fallback = $this->defaultLanguage;
         $over = $this->labels->overrides($productId);
-        $items = [['target' => 'product', 'what' => 'Product name', 'package' => Labels::normalize($manifest->product['name'] ?? null, $fallback)]];
+        // kind and parent let the page say "Product name", "Option", "Choice of <option>" in its own language.
+        $items = [['target' => 'product', 'kind' => 'product', 'package' => Labels::normalize($manifest->product['name'] ?? null, $fallback)]];
         foreach ($manifest->inputs as $id => $in) {
             $label = Labels::normalize($in['label'] ?? null, $fallback);
-            $items[] = ['target' => "input:$id", 'what' => 'Option', 'package' => $label];
+            $items[] = ['target' => "input:$id", 'kind' => 'input', 'package' => $label];
             foreach ($in['type'] === 'list' ? $in['rows'] : [] as $row) {
-                $items[] = ['target' => "row:$id:{$row['id']}", 'what' => 'Choice of ' . ($label[$fallback] ?? reset($label) ?: $id), 'package' => Labels::normalize($row['label'] ?? null, $fallback)];
+                $items[] = ['target' => "row:$id:{$row['id']}", 'kind' => 'row', 'parent' => $label[$fallback] ?? reset($label) ?: $id, 'package' => Labels::normalize($row['label'] ?? null, $fallback)];
             }
         }
-        $languages = [$fallback];
+        $languages = array_merge([$fallback], I18n::LANGUAGES);
         foreach ($items as &$item) {
             $item['edits'] = (object) ($over[$item['target']] ?? []);
             $languages = array_merge($languages, array_keys($item['package']), array_keys($over[$item['target']] ?? []));
@@ -527,10 +550,10 @@ final class App
             'languages' => array_values(array_unique($languages)), 'items' => $items, 'orphans' => $orphans];
     }
 
-    /** @return array{currency:string,pricing:\Cpq\Core\Pricing}|null */
-    private function priceList(): ?array
+    /** The price list with its line labels in $lang. @return array{currency:string,pricing:\Cpq\Core\Pricing}|null */
+    private function priceList(string $lang): ?array
     {
-        return $this->prices->load((string) ($this->config['priceList'] ?? 'default'), (float) ($this->config['defaultVatPercent'] ?? 25.5));
+        return $this->prices->load((string) ($this->config['priceList'] ?? 'default'), (float) ($this->config['defaultVatPercent'] ?? 25.5), $lang);
     }
 
     /** @return array<string,mixed> */
@@ -538,7 +561,7 @@ final class App
     {
         $d = json_decode($body === '' ? '{}' : $body, true, 64, JSON_THROW_ON_ERROR);
         if (!is_array($d)) {
-            throw new \InvalidArgumentException('Send a JSON object.');
+            throw new UserError('err.jsonObject');
         }
         return $d;
     }

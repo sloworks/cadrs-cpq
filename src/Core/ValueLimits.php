@@ -5,7 +5,7 @@ namespace Cpq\Core;
 
 /**
  * A Value input's range (ends included) and allowed values, as CADrs's `ValueLimits`
- * (cadrs_core::configuration) checks them, with the same messages.
+ * (cadrs_core::configuration) checks them, with the same messages in English.
  */
 final class ValueLimits
 {
@@ -27,32 +27,32 @@ final class ValueLimits
         );
     }
 
-    /** Why $x breaks them ("2000 mm is above the maximum, 1800 mm"), or null. */
-    public function check(float $x, string $kind): ?string
+    /** Why $x breaks them ("2000 mm is above the maximum, 1800 mm" in English), or null. */
+    public function check(float $x, string $kind): ?Msg
     {
+        $v = Msg::value($x, $kind);
         if ($this->min !== null && $x < $this->min - self::tolerance($this->min)) {
-            return self::show($x, $kind) . ' is below the minimum, ' . self::show($this->min, $kind);
+            return new Msg('limit.below', ['value' => $v, 'min' => Msg::value($this->min, $kind)]);
         }
         if ($this->max !== null && $x > $this->max + self::tolerance($this->max)) {
-            return self::show($x, $kind) . ' is above the maximum, ' . self::show($this->max, $kind);
+            return new Msg('limit.above', ['value' => $v, 'max' => Msg::value($this->max, $kind)]);
         }
         if ($this->allowed !== [] && !array_filter($this->allowed, fn ($a) => self::same($a, $x))) {
-            $list = implode(', ', array_map(fn ($a) => self::show($a, $kind), $this->allowed));
-            return self::show($x, $kind) . " is not one of the allowed values ($list)";
+            return new Msg('limit.notAllowed', ['value' => $v, 'list' => Msg::list(array_map(fn ($a) => Msg::value($a, $kind), $this->allowed))]);
         }
         return null;
     }
 
     /** Why they can't be used: a minimum above the maximum, an allowed value outside them. */
-    public function problem(string $kind): ?string
+    public function problem(string $kind): ?Msg
     {
         if ($this->min !== null && $this->max !== null && $this->min > $this->max) {
-            return 'the minimum, ' . self::show($this->min, $kind) . ', is above the maximum, ' . self::show($this->max, $kind);
+            return new Msg('limit.minAboveMax', ['min' => Msg::value($this->min, $kind), 'max' => Msg::value($this->max, $kind)]);
         }
         $range = new self($this->min, $this->max);
         foreach ($this->allowed as $a) {
             if (($e = $range->check($a, $kind)) !== null) {
-                return "an allowed value: $e";
+                return new Msg('limit.allowedValue', ['problem' => $e]);
             }
         }
         return null;
@@ -67,15 +67,5 @@ final class ValueLimits
     private static function tolerance(float $x): float
     {
         return 1e-9 * max(abs($x), 1.0);
-    }
-
-    /** A value with its unit: CADrs stores lengths in mm and angles in degrees. */
-    public static function show(float $v, string $kind): string
-    {
-        return Configurator::number($v) . match ($kind) {
-            'length' => ' mm',
-            'angle' => ' deg',
-            default => '',
-        };
     }
 }

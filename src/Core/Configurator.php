@@ -15,15 +15,18 @@ final class Configurator
 
     /**
      * @param array<string,mixed> $values values from the customer; missing inputs take their default
+     * @param string $lang the language of the messages and of the labels in them
+     * @param array<string,string> $labels input id => label in $lang, where the admin's edits win over the package
      * @return array{values:array<string,mixed>,key:?string,ok:bool,messages:list<string>}
      */
-    public function check(array $values): array
+    public function check(array $values, string $lang = 'en', array $labels = []): array
     {
+        $t = new I18n($lang);
         $clean = [];
         $messages = [];
         foreach ($this->manifest->defaults() as $id => $default) {
             $raw = array_key_exists($id, $values) ? $values[$id] : $default;
-            [$value, $error] = $this->normalize($id, $raw);
+            [$value, $error] = $this->normalize($id, $raw, $t, $labels[$id] ?? null);
             $clean[$id] = $value;
             if ($error !== null) {
                 $messages[] = $error;
@@ -31,12 +34,12 @@ final class Configurator
         }
 
         if ($messages === []) {
-            $messages = Rules::check($this->manifest->rules, $this->manifest->inputs, $clean);
+            $messages = Rules::check($this->manifest->rules, $this->manifest->inputs, $clean, $t->language, $labels);
         }
 
         $key = $messages === [] ? $this->combination($clean) : null;
         if ($messages === [] && $this->manifest->combinations !== [] && ($key === null || !in_array($key, $this->manifest->builtKeys(), true))) {
-            $messages[] = 'This combination has no model yet.';
+            $messages[] = $t->t('cfg.noModel');
         }
 
         return ['values' => $clean, 'key' => $key, 'ok' => $messages === [], 'messages' => $messages];
@@ -71,10 +74,10 @@ final class Configurator
     }
 
     /** @return array{0:mixed,1:?string} */
-    private function normalize(string $id, mixed $raw): array
+    private function normalize(string $id, mixed $raw, I18n $t, ?string $label): array
     {
         $in = $this->manifest->inputs[$id];
-        $name = Labels::pick($in['label'] ?? null, 'en') ?? $id;
+        $name = $label ?? Labels::pick($in['label'] ?? null, $t->language) ?? $id;
         switch ($in['type']) {
             case 'checkbox':
                 return [filter_var($raw, FILTER_VALIDATE_BOOLEAN), null];
@@ -84,20 +87,21 @@ final class Configurator
                         return [$raw, null];
                     }
                 }
-                return [$raw, "$name: unknown choice."];
+                return [$raw, $t->t('cfg.unknownChoice', ['input' => $name])];
             default:
                 if (!is_numeric($raw)) {
-                    return [$raw, "$name: enter a number."];
+                    return [$raw, $t->t('cfg.notNumber', ['input' => $name])];
                 }
                 $v = (float) $raw;
                 $error = ValueLimits::fromArray($in)->check($v, $in['kind']);
                 if ($error !== null) {
-                    return [$v, "$name: $error."];
+                    return [$v, $t->t('cfg.limit', ['input' => $name, 'problem' => $error])];
                 }
                 if (isset($in['step']) && !isset($in['allowed'])) {
                     $steps = ($v - (float) $in['min']) / (float) $in['step'];
                     if (abs($steps - round($steps)) > 1e-6) {
-                        return [$v, "$name: " . ValueLimits::show($v, $in['kind']) . ' is not in steps of ' . ValueLimits::show((float) $in['step'], $in['kind']) . ' from ' . ValueLimits::show((float) $in['min'], $in['kind']) . '.'];
+                        return [$v, $t->t('cfg.step', ['input' => $name, 'value' => Msg::value($v, $in['kind']),
+                            'step' => Msg::value((float) $in['step'], $in['kind']), 'min' => Msg::value((float) $in['min'], $in['kind'])])];
                     }
                 }
                 return [$v, null];

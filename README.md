@@ -16,6 +16,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `src/Core` | Pure logic: manifest, CADrs value limits and rules, combination keys, labels, pricing, money, quote PDF. No IO. |
 | `src/Infra` | Database, file store by sha256, package upload, price lists, extras, settings, admin sign-in, quotes and email |
 | `src/Http/App.php`, `Response.php` | JSON API (routes are listed at the top of `App.php`) |
+| `src/Lang/`, `web/src/i18n/` | The server's and the pages' words per language (English, Finnish); [docs/languages.md](docs/languages.md) |
 | `src/bootstrap.php` | Class autoloader (no Composer) |
 | `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
 | `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js` are built) |
@@ -57,7 +58,12 @@ commands), then:
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
    the customer at once or wait for the order handler. The customer's PDF, email and accept page
-   are in the language of the configurator page (`?lang=fi`): Finnish or English.
+   are in the language of the configurator page: Finnish or English.
+
+Every page has a language switch (English, Suomi); `?lang=fi` in the address picks one too, and
+without either the browser's language is used. Price line, discount and extra labels have a field
+per language on **Prices** and **Extras**; [docs/languages.md](docs/languages.md) has the details
+and how to add a language.
 5. **Quotes**: **Edit** a quote before it goes out: price lines (price an unpriced item, change a
    price, add a line once per order such as delivery), quantity, discount, validity, the customer's
    name and email, and a message printed on the PDF and in the email. Saving prints the PDF again;
@@ -75,11 +81,11 @@ may drop the quotes.
 ## Tests
 
 ```sh
-php tests/run.php                       # core logic and the API end to end on SQLite
-cd web && npx tsc --noEmit
+php tests/run.php                       # core logic, the API end to end on SQLite, both languages' keys
+cd web && npx tsc --noEmit && npm test  # the pages' language files
 ```
 
 ## Not built yet
 
 Changing the configuration of a quote on the admin page, several price lists or customer-specific
-prices, label editing for rule messages and extras in other languages, price line and extra labels per language, quote PDFs in languages other than English and Finnish, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.
+prices, label editing for rule messages, changing a quote's language on the admin page, SMTP sending, ERP hand-over, cost roll-up, and the WordPress wrapper.

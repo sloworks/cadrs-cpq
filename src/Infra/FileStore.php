@@ -36,11 +36,11 @@ final class FileStore
     {
         $size = filesize($tmpFile);
         if ($size !== $expectedSize) {
-            throw new UploadError("The file is $size bytes; the manifest says $expectedSize.");
+            throw new UploadError('upload.size', ['size' => (int) $size, 'expected' => $expectedSize]);
         }
         $sha = hash_file('sha256', $tmpFile);
         if ($sha !== $expectedSha) {
-            throw new UploadError('The file does not match its sha256 in the manifest.');
+            throw new UploadError('upload.sha');
         }
         $target = $this->path($sha);
         if (is_file($target)) {
