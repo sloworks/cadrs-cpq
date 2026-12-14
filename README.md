@@ -55,7 +55,7 @@ Open http://localhost:8000/admin.html, create the first admin with the token who
 The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
 are written as `.eml` files instead of sent.
 
-On a web hotel: upload everything, point the domain's web root at `public/`, keep `config/`, `src/`
+On a web hotel ([docs/deploy.md](docs/deploy.md) has the steps for sloworks.fi's): upload everything, point the domain's web root at `public/`, keep `config/`, `src/`
 and the storage folder outside it, and run `db/schema.sql` in phpMyAdmin. Set `mail.from` to an
 address on the hotel's own domain, or its mail server may drop the quotes.
 

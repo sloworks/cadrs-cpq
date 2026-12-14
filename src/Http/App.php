@@ -98,7 +98,7 @@ final class App
                 return $this->admin($method, $sub, $body, $bodyFile, $this->auth->session($this->sessionCookie($headers)) ?? 'admin token');
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
-                return $this->product($method, $m[1], $m[2] ?? '', $query, $body);
+                return $this->product($method, $m[1], $m[2] ?? '', $query, $body, $headers);
             }
             if (preg_match('#^/api/quotes/([A-Za-z0-9]+)(/pdf|/accept)?$#', $path, $m)) {
                 return $this->customerQuote($method, $m[1], $m[2] ?? '', $query, $body);
@@ -109,7 +109,8 @@ final class App
         }
     }
 
-    private function product(string $method, string $id, string $rest, array $query, string $body): Response
+    /** @param array<string,string> $headers */
+    private function product(string $method, string $id, string $rest, array $query, string $body, array $headers = []): Response
     {
         if ($method === 'GET' && preg_match('#^/files/([A-Za-z0-9._-]+)/(.+)$#', $rest, $m)) {
             $file = $this->packages->filePath($id, $m[1], $m[2]);
@@ -118,7 +119,11 @@ final class App
             }
             $type = str_ends_with($m[2], '.glb') ? 'model/gltf-binary' : (str_ends_with($m[2], '.json') ? 'application/json' : (str_ends_with($m[2], '.png') ? 'image/png' : 'application/octet-stream'));
             // Package versions never change, so files can be cached for good.
-            return new Response(200, '', ['Content-Type' => $type, 'Cache-Control' => 'public, max-age=31536000, immutable'], $file);
+            $out = ['Content-Type' => $type, 'Cache-Control' => 'public, max-age=31536000, immutable', 'Vary' => 'Accept-Encoding'];
+            if ($type !== 'image/png' && str_contains($headers['accept-encoding'] ?? '', 'gzip')) {
+                return new Response(200, '', $out + ['Content-Encoding' => 'gzip'], self::gzipped($file));
+            }
+            return new Response(200, '', $out, $file);
         }
 
         $manifest = $this->packages->publishedManifest($id);
@@ -274,10 +279,22 @@ final class App
         return Response::json($created + ['price' => $checked['price']], 201);
     }
 
-    /** The JPEG bytes of a data: URL from the 3D view, or null when it is missing or not a JPEG. */
+    /** A gzip copy of a stored file, written beside it on first use: the hotel compresses neither PHP output nor .glb. */
+    private static function gzipped(string $file): string
+    {
+        $gz = $file . '.gz';
+        if (!is_file($gz)) {
+            $tmp = $gz . '.' . bin2hex(random_bytes(4));
+            file_put_contents($tmp, gzencode((string) file_get_contents($file), 9));
+            rename($tmp, $gz);
+        }
+        return $gz;
+    }
+
+    /** The JPEG bytes of a data: URL from the 3D view, or null when it is missing, over about 1 MB or not a JPEG. */
     private static function jpegFromDataUrl(string $url): ?string
     {
-        if (!preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $url, $m) || strlen($m[1]) > 4_000_000) {
+        if (!preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $url, $m) || strlen($m[1]) > 1_400_000) {
             return null;
         }
         $bytes = base64_decode($m[1], true);

@@ -336,9 +336,14 @@ async function productsPage(main: HTMLElement): Promise<void> {
       const rel = `/packages/${encodeURIComponent(start.product)}/${encodeURIComponent(start.version)}`;
       for (const [i, path] of start.needed.entries()) {
         progress.textContent = `Sending ${i + 1} of ${start.needed.length}: ${path}`;
+        const bytes = await pkg.read(path);
         const res = await fetch(`/api/admin${rel}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
-          { method: 'PUT', headers: { 'X-CPQ-Admin': '1' }, body: await pkg.read(path) });
-        if (!res.ok) throw new Error(`${path}: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
+          { method: 'PUT', headers: { 'X-CPQ-Admin': '1' }, body: bytes });
+        if (!res.ok) {
+          const error = (await res.json().catch(() => ({}))).error
+            ?? `the server refused it (HTTP ${res.status})${bytes.size > 4_000_000 ? `; at ${(bytes.size / 1e6).toFixed(1)} MB it is likely over the hotel's request limit` : ''}`;
+          throw new Error(`${path}: ${error}`);
+        }
       }
       if (publish.checked) await admin('POST', `${rel}/publish`);
       progress.textContent = '';

@@ -37,10 +37,25 @@ export interface CheckResult {
 }
 export type Values = Record<string, number | string | boolean>;
 
+/** An error the server or the hotel in front of it returned; `refused` when the reply was not the API's JSON. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly refused: boolean, readonly data?: unknown) {
+    super(message);
+  }
+}
+
 export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  const data = await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error ?? `HTTP ${res.status}`), { data });
+  let data: { error?: string } | undefined;
+  try {
+    data = await res.json();
+  } catch {
+    // The hotel answers an oversize body with its own HTML page (a 404 from WordPress on sloworks.fi), not the API's JSON.
+    throw new ApiError(res.status === 413 || res.status === 404
+      ? `The server refused the request (HTTP ${res.status}); it may be too large.`
+      : `The server sent an unexpected reply (HTTP ${res.status}).`, res.status, true);
+  }
+  if (!res.ok) throw new ApiError(data?.error ?? `HTTP ${res.status}`, res.status, false, data);
   return data as T;
 }
 

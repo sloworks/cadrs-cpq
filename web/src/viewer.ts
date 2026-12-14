@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+/** Data URL budget for the quote picture: the hotel refuses request bodies from about 5 MB (docs/deploy.md). */
+export const SNAPSHOT_MAX_CHARS = 700_000;
+
 /** three.js view of pre-built GLBs. Keeps the last model on screen until the next one has loaded. */
 export class Viewer {
   private renderer: THREE.WebGLRenderer;
@@ -57,17 +60,25 @@ export class Viewer {
     if (!this.framed) this.frame(model);
   }
 
-  /** JPEG of the current view for the quote PDF, at most 1200 px wide. */
-  snapshot(): string | null {
+  /**
+   * JPEG data URL of the current view for the quote PDF: at most 1200 px wide and `maxChars` long,
+   * lowering quality, then size, until it fits; null when there is no model or it cannot fit.
+   */
+  snapshot(maxChars = SNAPSHOT_MAX_CHARS): string | null {
     if (!this.current) return null;
     this.renderer.render(this.scene, this.camera);
     const src = this.renderer.domElement;
-    const scale = Math.min(1, 1200 / src.width);
-    const out = document.createElement('canvas');
-    out.width = Math.round(src.width * scale);
-    out.height = Math.round(src.height * scale);
-    out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
-    return out.toDataURL('image/jpeg', 0.85);
+    for (let width = Math.min(1200, src.width); width >= 300; width = Math.round(width * 0.75)) {
+      const out = document.createElement('canvas');
+      out.width = width;
+      out.height = Math.round(src.height * (width / src.width));
+      out.getContext('2d')!.drawImage(src, 0, 0, out.width, out.height);
+      for (const quality of [0.85, 0.7, 0.55]) {
+        const url = out.toDataURL('image/jpeg', quality);
+        if (url.length <= maxChars) return url;
+      }
+    }
+    return null;
   }
 
   private frame(obj: THREE.Object3D): void {

@@ -118,6 +118,9 @@ check(!$r['ok'] && $r['messages'] === ['Glass tops are made up to 1800 mm.'], 'r
 
 $file = $app->handle('GET', "/api/products/table-basic/files/$version/combinations/1800_900_740_oak/model.glb", [], [], '');
 check($file->status === 200 && substr((string) file_get_contents($file->file), 0, 4) === 'glTF', 'GLB served');
+$gz = $app->handle('GET', "/api/products/table-basic/files/$version/combinations/1800_900_740_oak/model.glb", [], ['accept-encoding' => 'gzip, br'], '');
+check($gz->headers['Content-Encoding'] === 'gzip' && $gz->headers['Content-Type'] === 'model/gltf-binary'
+    && gzdecode((string) file_get_contents($gz->file)) === file_get_contents($file->file), 'GLB served gzipped when asked');
 
 $r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'name' => 'Test', 'email' => 'test@example.com']));
 check($r->status === 201 && $json($r)['price']['net'] === 120800 && $json($r)['status'] === 'sent', 'quote stored with server price');

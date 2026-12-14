@@ -3,3 +3,22 @@ RewriteEngine On
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteRule ^api/(.*)$ api.php/$1 [L,QSA]
+
+# The hotel serves .glb with no Content-Type unless told; api.php sets its own for package files.
+AddType model/gltf-binary .glb
+AddType text/javascript .js
+
+# Static pages and the three.js bundle; api.php gzips package files itself.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json model/gltf-binary
+</IfModule>
+
+# Built assets keep their names between builds, so they are cached for a day, not for good.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 1 day"
+  ExpiresByType text/javascript "access plus 1 day"
+</IfModule>
+
+# config/, src/ and storage/ belong outside the web root; this refuses them if they end up inside.
+RedirectMatch 404 ^/(config|src|storage|db|tools|tests)(/|$)

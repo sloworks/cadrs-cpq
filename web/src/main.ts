@@ -1,4 +1,4 @@
-import { api, sameValues, type CheckResult, type Input, type ProductConfig, type Values } from './api';
+import { api, ApiError, sameValues, type CheckResult, type Input, type ProductConfig, type Values } from './api';
 import { Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
@@ -120,9 +120,15 @@ async function start(): Promise<void> {
     if (!last?.ok) return;
     send.setAttribute('disabled', '');
     try {
-      const q = await api.quote(cfg.product.id, {
-        values, quantity, extras: [...extras], name: name.value, email: email.value, note: note.value, language: lang, image: viewer.snapshot(),
-      });
+      const body = { values, quantity, extras: [...extras], name: name.value, email: email.value, note: note.value, language: lang, image: viewer.snapshot() };
+      let q;
+      try {
+        q = await api.quote(cfg.product.id, body);
+      } catch (e) {
+        // A refused body is most likely the picture: the quote goes without it rather than not at all.
+        if (!(e instanceof ApiError && e.refused && body.image)) throw e;
+        q = await api.quote(cfg.product.id, { ...body, image: null });
+      }
       quoteMsg.textContent = q.status === 'sent'
         ? `Thank you. Quote ${q.id} is on its way to ${email.value}. You can accept it online until ${q.validUntil}.`
         : `Thank you. We have your request ${q.id} and will email the quote to ${email.value}.`;
