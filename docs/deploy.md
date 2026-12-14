@@ -80,6 +80,9 @@ curl -sI https://cpq.sloworks.fi/assets/app.js                 # 200 = the docum
 - The subdomain's root is not `public/`, so `.htaccess` and `api.php` are one folder too deep.
 - The root sits inside `public_html/` and the CPQ's `.htaccess` is missing: WordPress's
   `.htaccess` above it then answers with its 404 page.
+- The hotel's own Finnish 404 page ("Haettua dokumenttia ei löytynyt") for `/api/...`: the
+  rewrite did not run. Check that the CPQ's lines are in `.htaccess` in the same folder as
+  `api.php`, and that no earlier line says `RewriteEngine Off`.
 
 A JSON `No published product with this id.` instead means the page asks for `table-basic`; open
 it with `?product=<id>` or publish that product.

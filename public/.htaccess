@@ -1,8 +1,10 @@
 # Apache (most web hotels): send /api/* to api.php and keep the Authorization header.
+# api.php reads the path from REQUEST_URI, so the rule needs no PATH_INFO.
 RewriteEngine On
+RewriteBase /
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-RewriteRule ^api/(.*)$ api.php/$1 [L,QSA]
+RewriteRule ^api/ api.php [L,QSA]
 
 # The hotel serves .glb with no Content-Type unless told; api.php sets its own for package files.
 AddType model/gltf-binary .glb
