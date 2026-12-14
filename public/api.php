@@ -1,7 +1,10 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/../src/bootstrap.php';
+// The folder holding config/ and src/; on a hotel whose web root is public_html/cpq, e.g. '/home/<account>/cpq'.
+$appDir = dirname(__DIR__);
+
+require $appDir . '/src/bootstrap.php';
 
 use Cpq\Http\App;
 use Cpq\Infra\Db;
@@ -10,7 +13,7 @@ use Cpq\Infra\FileStore;
 use Cpq\Infra\PackageService;
 use Cpq\Infra\PhpMailer;
 
-$configFile = __DIR__ . '/../config/config.php';
+$configFile = $appDir . '/config/config.php';
 if (!is_file($configFile)) {
     http_response_code(500);
     echo 'Copy config/config.example.php to config/config.php and fill it in.';

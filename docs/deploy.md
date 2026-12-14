@@ -32,7 +32,10 @@ sloworks.fi, so the CPQ needs **its own subdomain**, e.g. `cpq.sloworks.fi`:
 In the control panel, create the subdomain with document root `~/cpq/public` and turn on its
 free TLS certificate (Let's Encrypt). If the panel only allows document roots inside
 `public_html`, use `public_html/cpq/` as the root and keep the other folders in `~/cpq/`; then
-set `require` paths in `public/api.php` to point there.
+put the contents of `public/` (not the folder) in `public_html/cpq/` and set `$appDir` at the top
+of its `api.php` to `~/cpq` written out in full (e.g. `/home/<account>/cpq`). If that folder
+already has a `.htaccess` (the panel writes one with the PHP version), keep its lines and add
+the CPQ's below them.
 
 ## First install
 
