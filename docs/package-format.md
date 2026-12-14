@@ -155,28 +155,43 @@ Phase 0 measures the real sizes against this budget.
 
 ## bom.json
 
-The shape of CADrs's `get_bom` answer, plus the values the rules drove:
+The shape of CADrs's `get_bom` answer, plus the values the rules drove and the part properties:
 
 ```json
 {
   "properties": { "Part number": "TBL-1600-900-740-OAK", "Description": "Table 1600 × 900 × 740, oak top" },
   "derived": { "legs": 4 },
-  "columns": ["Quantity", "Part number", "Description", "Material", "Price code", "Area m²"],
+  "columns": ["Quantity", "Part number", "Description", "Material"],
   "rows": [
-    { "quantity": 1, "cells": { "Part number": "TOP-OAK-1600-900", "Description": "Oak top",
-      "Material": "Oak", "Price code": "TOP-OAK", "Area m²": 1.44 } },
-    { "quantity": 4, "cells": { "Part number": "LEG-710", "Description": "Leg", "Material": "Steel",
-      "Price code": "LEG" } }
-  ]
+    { "quantity": 1, "parts": ["top"],
+      "cells": { "Part number": "TOP-OAK-1600-900", "Description": "Oak top", "Material": "Oak" } },
+    { "quantity": 4, "parts": ["leg-1", "leg-2", "leg-3", "leg-4"],
+      "cells": { "Part number": "LEG-710", "Description": "Leg", "Material": "Steel" } }
+  ],
+  "parts": {
+    "top": { "partNumber": "TOP-OAK-1600-900",
+             "properties": { "Price code": "TOP-OAK", "Area m²": 1.44 } },
+    "leg-1": { "partNumber": "LEG-710", "properties": { "Price code": "LEG" } }
+  }
 }
 ```
 
 `properties` are the product's own (its part number and description), `rows` its parts; a row with
-`"excluded": true` is left out. The CPQ reads cells by property label in camelCase: Part number →
-`partNumber`, Price code → `priceCode`, Area m² → `areaM2`. It prices a row by `priceCode` when it
-has one, otherwise by `partNumber`, so many part numbers can share one price, for example every oak
-top size priced per m² under `TOP-OAK`. Commercial rules (prices, delivery, discounts) are never in
-the package.
+`"excluded": true` is left out. `parts` holds each part's properties by part id, and a row's
+`parts` lists its part ids (the viewer's additions, `docs/viewer.md` on the viewer branch).
+The BOM columns are the studio's manufacturing BOM as it is: price data is not a column.
+
+The CPQ reads labels in camelCase: Part number → `partNumber`, Price code → `priceCode`,
+Area m² → `areaM2`. A row's `priceCode` and `areaM2` come from the first of its parts that has the
+property (a row without part ids uses the parts with its part number), else from the row's cells.
+A property may be plain or `{ "value", "unit" }`. The CPQ prices a row by `priceCode` when it has
+one, otherwise by `partNumber`, so many part numbers can share one price, for example every oak top
+size priced per m² under `TOP-OAK`. `areaM2` is per part, multiplied by the row's quantity.
+Commercial rules (prices, delivery, discounts) are never in the package.
+
+In CADrs, Price code is a custom document property per part; its value may use property templates
+such as `TOP-{Material}`, and the pre-build writes the resolved value. Area m² is written by the
+pre-build for parts priced per m² (CADrs work list, `docs/work/cpq.md`).
 
 ## Open
 

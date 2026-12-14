@@ -34,7 +34,7 @@ cp config/config.example.php config/config.php      # set db dsn, storageDir, ad
 php -r 'require "src/bootstrap.php"; $c = require "config/config.php"; Cpq\Infra\Db::install(Cpq\Infra\Db::connect($c["db"]), "db/schema.sql");'
 php -S localhost:8000 -t public tools/dev-router.php
 
-python3 tools/make-sample-package.py samples/table-basic            # 945 combinations, about 7 MB
+python3 tools/make-sample-package.py samples/table-basic            # 945 combinations, about 8 MB
 ```
 
 Open http://localhost:8000/admin.html, create the first admin with the token itself (`config.php`

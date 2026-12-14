@@ -121,22 +121,32 @@ def build(length, width, height, top):
         ("frame", STEEL, frame_boxes),
     ])
     area = round(length * width / 1e6, 4)
-    cols = ["Part number", "Description", "Material", "Price code", "Area m²"]
+    leg_ids = [f"leg-{i + 1}" for i in range(len(leg_boxes))]
+    cols = ["Part number", "Description", "Material"]
 
-    def row(qty, *cells):
-        return {"quantity": qty, "cells": {c: v for c, v in zip(cols, cells) if v is not None}}
+    def row(qty, parts, *cells):
+        return {"quantity": qty, "cells": dict(zip(cols, cells)), "parts": parts}
 
-    # The shape of CADrs's get_bom, plus the values the rules drove.
+    # The shape of CADrs's get_bom, plus the values the rules drove and, per part id, the custom
+    # properties the pre-build copies: Price code and Area m² are part properties, not BOM columns.
     bom = {
         "properties": {"Part number": f"TBL-{length}-{width}-{height}-{top.upper()}",
                        "Description": f"Table {length} × {width} × {height}, {label.lower()} top"},
         "derived": {"legs": legs},
         "columns": ["Quantity"] + cols,
         "rows": [
-            row(1, f"TOP-{top.upper()}-{length}-{width}", f"{label} top", label, f"TOP-{top.upper()}", area),
-            row(legs, f"LEG-{height - t}", "Leg", "Steel", "LEG", None),
-            row(1, f"FRAME-{length}-{width}", "Frame", "Steel", "FRAME", None),
+            row(1, ["top"], f"TOP-{top.upper()}-{length}-{width}", f"{label} top", label),
+            row(legs, leg_ids, f"LEG-{height - t}", "Leg", "Steel"),
+            row(1, ["frame"], f"FRAME-{length}-{width}", "Frame", "Steel"),
         ],
+        "parts": {
+            "top": {"name": f"{label} top", "partNumber": f"TOP-{top.upper()}-{length}-{width}", "material": label,
+                    "properties": {"Price code": f"TOP-{top.upper()}", "Area m²": area}},
+            **{pid: {"name": f"Leg {i + 1}", "partNumber": f"LEG-{height - t}", "material": "Steel",
+                     "properties": {"Price code": "LEG"}} for i, pid in enumerate(leg_ids)},
+            "frame": {"name": "Frame", "partNumber": f"FRAME-{length}-{width}", "material": "Steel",
+                      "properties": {"Price code": "FRAME"}},
+        },
     }
     return model, bom
 
