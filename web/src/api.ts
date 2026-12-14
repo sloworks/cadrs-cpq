@@ -22,8 +22,8 @@ export interface ProductConfig {
   /** Pre-built combinations that have a model: every input's value. */
   combinations: { key: string; values: Values }[];
   currency: string | null;
-  /** Commercial options (delivery, assembly); amount in minor units per product. */
-  options: { code: string; label: string; amount: number }[];
+  /** Commercial options (delivery, assembly); amount in minor units per product; `always` ones are in every quote. */
+  options: { code: string; label: string; amount: number; always: boolean }[];
 }
 export interface BomRow { partNumber: string; description?: string; quantity?: number; material?: string; areaM2?: number }
 export interface Price {

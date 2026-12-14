@@ -21,6 +21,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js` are built) |
 | `web/src/` | Page sources (TypeScript, three.js), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` 3D view, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
+| `db/updates/` | Statements to run once on a database made before a change to `schema.sql` |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 | `tools/dev-router.php` | Router for `php -S` in local runs |
@@ -49,7 +50,10 @@ commands), then:
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order.
    The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`.
-3. **Extras**: delivery, assembly and the like, each priced by the price line with its code.
+3. **Extras**: delivery, assembly and the like, each priced by the price line with its code, offered
+   on all products or one. **Always included** adds it to every quote of that product (screws not
+   in the 3D model, say): the configurator shows it ticked with its price and the customer cannot
+   untick it; the order handler can still change or remove the line when editing a quote.
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
    the customer at once or wait for the order handler. The customer's PDF, email and accept page

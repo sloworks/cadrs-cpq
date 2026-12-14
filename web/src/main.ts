@@ -47,6 +47,11 @@ async function start(): Promise<void> {
     const field = el('fieldset', { class: 'extras' }, el('legend', {}, 'Extras'));
     for (const o of cfg.options) {
       const c = el('input', { type: 'checkbox', value: o.code }) as HTMLInputElement;
+      if (o.always) {
+        c.checked = c.disabled = true;
+        field.append(el('label', {}, c, ` ${o.label} `, el('span', { class: 'sub' }, `${money(o.amount, cfg.currency)}, included`)));
+        continue;
+      }
       c.addEventListener('change', () => { if (c.checked) extras.add(o.code); else extras.delete(o.code); update(); });
       field.append(el('label', {}, c, ` ${o.label} `, el('span', { class: 'sub' }, `+${money(o.amount, cfg.currency)}`)));
     }

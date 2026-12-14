@@ -42,7 +42,7 @@ interface Product { id: string; name: string; published: string | null; versions
 interface PriceLine { code: string; label: string | null; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number }
 interface Discount { label?: string; percent?: number; amount?: number; minNet: number }
 interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[] }
-interface Extra { code: string; label: string; productId: string | null }
+interface Extra { code: string; label: string; productId: string | null; always: boolean }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
 
 const root = document.getElementById('admin')!;
@@ -480,11 +480,14 @@ async function extrasPage(main: HTMLElement): Promise<void> {
   const row = (x: Partial<Extra> = {}) => {
     const product = el('select', {}, el('option', { value: '' }, 'All products'), ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
     product.value = x.productId ?? '';
+    const always = el('select', { class: 'always' }, el('option', { value: '' }, 'Customer chooses'), el('option', { value: '1' }, 'Always included')) as HTMLSelectElement;
+    always.value = x.always ? '1' : '';
     const line = x.code ? priced.get(x.code) : undefined;
     body.append(el('tr', {},
       el('td', {}, input({ value: x.code ?? '', class: 'code', required: true })),
       el('td', {}, input({ value: x.label ?? '', required: true })),
       el('td', {}, product),
+      el('td', {}, always),
       el('td', {}, x.code ? (line ? money(line.amount, prices.currency) : el('span', { class: 'error' }, 'no price line: not shown')) : ''),
       removeCell()));
   };
@@ -493,15 +496,15 @@ async function extrasPage(main: HTMLElement): Promise<void> {
   add.addEventListener('click', () => row());
   const form = el('form', {},
     el('h1', {}, 'Extras'),
-    el('p', { class: 'hint' }, 'Commercial options the customer can add, such as delivery or assembly. Each is priced by the price line with the same code; one without a price line is not offered.'),
-    el('table', {}, el('thead', {}, el('tr', {}, ...['Code', 'Label for the customer', 'Offered on', 'Price', ''].map((h) => el('th', {}, h)))), body), add,
+    el('p', { class: 'hint' }, 'Commercial options the customer can add, such as delivery or assembly. Each is priced by the price line with the same code; one without a price line is not offered. An always included extra is added to every quote of the product it is offered on, and the customer cannot leave it out.'),
+    el('table', {}, el('thead', {}, el('tr', {}, ...['Code', 'Label for the customer', 'Offered on', 'In the quote', 'Price', ''].map((h) => el('th', {}, h)))), body), add,
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, 'Save extras')));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
       const list = [...body.rows].map((tr) => {
         const [code, label] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
-        return { code, label, productId: tr.querySelector('select')!.value || null };
+        return { code, label, productId: tr.querySelector('select')!.value || null, always: tr.querySelector<HTMLSelectElement>('select.always')!.value === '1' };
       });
       await admin('PUT', '/options', list);
       await extrasPage(main);

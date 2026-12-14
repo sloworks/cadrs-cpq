@@ -48,7 +48,7 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/price-lists/{id}
  *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}
  *   GET  /api/admin/options                         commercial options
- *   PUT  /api/admin/options                         [{code, label, productId?}]
+ *   PUT  /api/admin/options                         [{code, label, productId?, always?}]
  *   GET  /api/admin/settings
  *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults
  *   GET  /api/admin/quotes
@@ -183,7 +183,7 @@ final class App
         ];
     }
 
-    /** Commercial options offered on this product that have a price line. @return list<array{code:string,label:string,amount:int}> */
+    /** Commercial options offered on this product that have a price line. @return list<array{code:string,label:string,amount:int,always:bool}> */
     private function offeredOptions(string $productId): array
     {
         $list = $this->prices->get((string) ($this->config['priceList'] ?? 'default'));
@@ -191,7 +191,7 @@ final class App
         $out = [];
         foreach ($this->options->forProduct($productId) as $o) {
             if (isset($amounts[$o['code']])) {
-                $out[] = ['code' => $o['code'], 'label' => $o['label'], 'amount' => (int) $amounts[$o['code']]];
+                $out[] = ['code' => $o['code'], 'label' => $o['label'], 'amount' => (int) $amounts[$o['code']], 'always' => $o['always']];
             }
         }
         return $out;
@@ -241,8 +241,9 @@ final class App
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
         $pl = $this->priceList();
         if ($pl !== null && $bom !== null) {
-            $offered = array_column($this->offeredOptions($m->id()), 'code');
-            $result['extras'] = array_values(array_intersect($offered, array_map('strval', (array) ($req['extras'] ?? []))));
+            $chosen = array_map('strval', (array) ($req['extras'] ?? []));
+            $result['extras'] = array_values(array_column(array_filter($this->offeredOptions($m->id()),
+                fn ($o) => $o['always'] || in_array($o['code'], $chosen, true)), 'code'));
             $result['price'] = ['currency' => $pl['currency']] + $pl['pricing']->quote(
                 $bom['bom'] ?? [],
                 $result['extras'],

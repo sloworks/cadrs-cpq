@@ -167,10 +167,29 @@ check($app->handle('PUT', '/api/admin/price-lists/default', [], $write, json_enc
 check($json($app->handle('GET', '/api/admin/price-lists/default', [], $session, ''))['currency'] === 'SEK', 'a failed save leaves the list');
 check($app->handle('PUT', '/api/admin/options', [], $write, json_encode([['code' => 'DELIVERY', 'label' => 'Delivery to your door'], ['code' => 'ASSEMBLY', 'label' => 'Assembly', 'productId' => 'other']]))->status === 200, 'options saved');
 $pub = $json($app->handle('GET', '/api/products/table-basic', [], [], ''));
-check($pub['currency'] === 'SEK' && $pub['options'] === [['code' => 'DELIVERY', 'label' => 'Delivery to your door', 'amount' => 5000]], 'offered options: priced, for this product');
+check($pub['currency'] === 'SEK' && $pub['options'] === [['code' => 'DELIVERY', 'label' => 'Delivery to your door', 'amount' => 5000, 'always' => false]], 'offered options: priced, for this product');
 $r = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'extras' => ['DELIVERY', 'BASE', 'ASSEMBLY']])));
 // 2 × 604 + 2 × 50 = 1308; 10 % off = 130.80
 check($r['extras'] === ['DELIVERY'] && $r['price']['net'] === 130800 && $r['price']['discount'] === 13080, 'only offered extras are priced; discount from the threshold');
+
+// Always-included extras
+$list['lines'][] = ['code' => 'SCREWS', 'label' => 'Screw set', 'amount' => 800, 'unit' => 'each', 'vatPercent' => 24];
+$app->handle('PUT', '/api/admin/price-lists/default', [], $write, json_encode($list));
+$opts = [['code' => 'DELIVERY', 'label' => 'Delivery to your door'], ['code' => 'SCREWS', 'label' => 'Screws', 'always' => true], ['code' => 'ASSEMBLY', 'label' => 'Assembly', 'productId' => 'other', 'always' => true]];
+$app->handle('PUT', '/api/admin/options', [], $write, json_encode($opts));
+check(array_column($json($app->handle('GET', '/api/admin/options', [], $session, '')), 'always', 'code') === ['DELIVERY' => false, 'SCREWS' => true, 'ASSEMBLY' => true], 'admin reads the always flag back');
+check(array_column($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['options'], 'always', 'code') === ['DELIVERY' => false, 'SCREWS' => true], 'the page sees which extras are always included, only for its product');
+$r = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'extras' => []])));
+$screws = array_values(array_filter($r['price']['lines'], fn ($l) => $l['code'] === 'SCREWS'));
+check($r['extras'] === ['SCREWS'] && count($screws) === 1 && $screws[0]['net'] === 1600, 'an always-included extra is priced without being chosen; the other product\'s is not');
+$mailer->sent = [];
+$r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 1, 'extras' => [], 'name' => 'A', 'email' => 'a@example.com']));
+$sq = $json($r);
+preg_match_all('#stream\n(.*?)\nendstream#s', $mailer->sent[0]->attachments[0]['data'] ?? '', $streams);
+$pdfText = implode('', array_map(fn ($d) => (string) @gzuncompress($d), $streams[1]));
+check($r->status === 201 && in_array('SCREWS', array_column($sq['price']['lines'], 'code'), true) && str_contains($pdfText, 'Screw set'), 'the quote and its PDF carry the always-included extra');
+$db->prepare('DELETE FROM quotes WHERE id = ?')->execute([$sq['id']]);
+$app->handle('PUT', '/api/admin/options', [], $write, json_encode([['code' => 'DELIVERY', 'label' => 'Delivery to your door'], ['code' => 'ASSEMBLY', 'label' => 'Assembly', 'productId' => 'other']]));
 
 // Quote with picture, PDF and emails
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');

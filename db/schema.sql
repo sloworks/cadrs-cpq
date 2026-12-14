@@ -75,11 +75,13 @@ CREATE TABLE discounts (
 
 -- Options the customer can add that are not in the CADrs model (delivery, assembly).
 -- Priced by the price line with the same code; product_id NULL offers it on every product.
+-- always_included 1: added to every quote of the product, the customer cannot leave it out.
 CREATE TABLE commercial_options (
-  code       VARCHAR(64)  NOT NULL PRIMARY KEY,
-  label      VARCHAR(255) NOT NULL,
-  product_id VARCHAR(64)  NULL,
-  sort       INT          NOT NULL
+  code            VARCHAR(64)  NOT NULL PRIMARY KEY,
+  label           VARCHAR(255) NOT NULL,
+  product_id      VARCHAR(64)  NULL,
+  always_included SMALLINT     NOT NULL DEFAULT 0,
+  sort            INT          NOT NULL
 );
 
 CREATE TABLE quotes (

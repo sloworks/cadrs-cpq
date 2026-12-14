@@ -153,5 +153,5 @@ above in order first; if 1 to 3 pass and 4 does not, it is the rewrite:
 ## Updates
 
 Build again, upload `public/assets/` and `src/`, and any other files the change lists. A change
-to `db/schema.sql` says in its pull request which statements to run in phpMyAdmin;
+to `db/schema.sql` comes with a file in `db/updates/` (dated) to run once in phpMyAdmin's SQL tab;
 `schema.sql` itself is for an empty database only.
