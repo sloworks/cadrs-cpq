@@ -107,7 +107,7 @@ return [
     'forbid.users' => 'Vain pääkäyttäjä voi muuttaa käyttäjiä.',
     'forbid.priceList' => 'Vain pääkäyttäjä voi muuttaa hinnaston nimeä, valuuttaa tai alennuksia.',
     'forbid.priceCode' => 'Hintakoodi {code} hinnoittelee myös tuotteita, joita et omista; pyydä pääkäyttäjää muuttamaan sitä.',
-    'forbid.extra' => 'Lisävaruste {code} on yhteinen tai kuuluu tuotteelle, jota et omista; pyydä pääkäyttäjää muuttamaan sitä.',
+    'forbid.extra' => 'Lisävalinta {code} on yhteinen tai kuuluu tuotteelle, jota et omista; pyydä pääkäyttäjää muuttamaan sitä.',
 
     'upload.size' => 'Tiedostossa on {size} tavua; manifestin mukaan {expected}.',
     'upload.sha' => 'Tiedosto ei vastaa manifestissa olevaa sha256:ta.',

@@ -102,6 +102,16 @@ $edit['discounts'] = [];
 check($app->handle('PUT', '/api/admin/price-lists/default', [], $anna, json_encode($edit))->status === 403, 'discounts are the super admin\'s');
 check(array_column($json($app->handle('GET', '/api/admin/price-lists/default', [], $boss, ''))['lines'], 'amount', 'code')['ANNA-ONLY'] === 700, 'the allowed edit was saved');
 
+// Labels per language: the page sends every line back as GET gave it; only a changed language's text counts.
+$list['lines'][0]['labels'] = ['en' => 'Base', 'fi' => 'Perushinta'];
+$list['discounts'][0]['labels'] = ['en' => 'Big order', 'fi' => 'Iso tilaus'];
+$list['lines'][2]['amount'] = 700;
+$check($app->handle('PUT', '/api/admin/price-lists/default', [], $boss, json_encode($list)), 'super admin saves labels in two languages');
+$asSent = $json($app->handle('GET', '/api/admin/price-lists/default', [], $anna, ''));
+$check($app->handle('PUT', '/api/admin/price-lists/default', [], $anna, json_encode($asSent)), 'unchanged labels in two languages are not a change');
+$asSent['lines'][array_search('BASE', array_column($asSent['lines'], 'code'), true)]['labels'] = ['en' => 'Base', 'fi' => 'Perus'];
+check($app->handle('PUT', '/api/admin/price-lists/default', [], $anna, json_encode($asSent))->status === 403, 'a changed Finnish label on BASE is refused');
+
 // Extras: shared ones are the super admin's, a product's belong to its owners.
 $extras = [['code' => 'DELIVERY', 'label' => 'Delivery'], ['code' => 'TWO-KIT', 'label' => 'Kit', 'productId' => 'table-two']];
 $check($app->handle('PUT', '/api/admin/options', [], $boss, json_encode($extras)), 'super admin saves extras');

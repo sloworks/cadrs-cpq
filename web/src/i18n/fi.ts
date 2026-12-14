@@ -211,7 +211,7 @@ export const fi: Messages = {
 
   // Users and product owners (docs/admin-users.md)
   'adm.users': 'Käyttäjät',
-  'adm.usersHint': 'Kaikki näkevät jokaisen tuotteen, tarjouksen ja hinnan. Tuotteen omistajat muuttavat sitä: versiot, nimikkeet, sen lisävarusteet ja vain sitä koskevat hinnat; he myös muokkaavat ja lähettävät sen tarjoukset. Pääkäyttäjät muuttavat kaikkea, myös käyttäjiä, asetuksia, alennuksia sekä yhteisiä hintoja ja lisävarusteita.',
+  'adm.usersHint': 'Kaikki näkevät jokaisen tuotteen, tarjouksen ja hinnan. Tuotteen omistajat muuttavat sitä: versiot, nimet, sen lisävalinnat ja vain sitä koskevat hinnat; he myös muokkaavat ja lähettävät sen tarjoukset. Pääkäyttäjät muuttavat kaikkea, myös käyttäjiä, asetuksia, alennuksia sekä yhteisiä hintoja ja lisävalintoja.',
   'adm.role': 'Rooli',
   'adm.owns': 'Omistaa',
   'adm.superAdmin': 'Pääkäyttäjä',
@@ -241,10 +241,10 @@ export const fi: Messages = {
   'adm.newPasswordMine': 'Uusi salasana (vähintään 12 merkkiä)',
   'adm.changePassword': 'Vaihda salasana',
   'adm.passwordChanged': 'Salasana vaihdettu; muut istuntosi on kirjattu ulos.',
-  'adm.viewLabels': 'Näytä nimikkeet',
+  'adm.viewLabels': 'Näytä nimet',
   'adm.editOwners': 'Muokkaa omistajia',
   'adm.saveOwners': 'Tallenna omistajat',
-  'adm.ownersHint': 'Omistajat lataavat, julkaisevat ja poistavat versioita sekä muokkaavat tämän tuotteen nimikkeitä, hintoja ja lisävarusteita. Muut vain näkevät sen.',
+  'adm.ownersHint': 'Omistajat lataavat, julkaisevat ja poistavat versioita sekä muokkaavat tämän tuotteen nimiä, hintoja ja lisävalintoja. Muut vain näkevät sen.',
   'adm.ownersLine': 'Omistajat: {owners}.',
   'adm.noOwners': 'ei ketään (vain pääkäyttäjät)',
   'adm.cannotChangeProduct': 'Näet tämän tuotteen, mutta et voi muuttaa sitä.',
@@ -253,6 +253,6 @@ export const fi: Messages = {
   'adm.quoteNotYours': 'Vain tuotteen {product} omistajat tai pääkäyttäjä voivat muuttaa tätä tarjousta.',
   'adm.priceCodeLocked': 'Tämä koodi hinnoittelee myös tuotteen, jota et omista, tai kaikki tuotteet: pääkäyttäjä muuttaa sitä.',
   'adm.pricesLockedHint': 'Nimen, valuutan ja alennukset muuttaa pääkäyttäjä. Voit muuttaa vain omia tuotteitasi koskevien koodien hintarivejä ja lisätä uusia koodeja; harmaat rivit hinnoittelevat myös muita tuotteita.',
-  'adm.extrasOwnerHint': 'Muutat omistamiesi tuotteiden lisävarusteita. Kaikkien tuotteiden ja muiden omistajien tuotteiden lisävarusteet ovat harmaina: pääkäyttäjä muuttaa niitä.',
+  'adm.extrasOwnerHint': 'Muutat omistamiesi tuotteiden lisävalintoja. Kaikkien tuotteiden ja muiden omistajien tuotteiden lisävalinnat ovat harmaina: pääkäyttäjä muuttaa niitä.',
   'adm.settingsLocked': 'Asetukset ovat yhteiset kaikille tuotteille; pääkäyttäjä muuttaa niitä.',
 };
