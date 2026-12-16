@@ -54,16 +54,18 @@ CREATE TABLE price_lists (
 );
 
 -- amount in minor units (cents); unit: each, m2, fixed
+-- product_id '' prices every product; a product's own line wins over it for that product.
 -- label: in the default language; labels_json: {"en": ..., "fi": ...}, every language's (here and below).
 CREATE TABLE price_lines (
   price_list_id VARCHAR(32)  NOT NULL,
+  product_id    VARCHAR(64)  NOT NULL DEFAULT '',
   code          VARCHAR(64)  NOT NULL,
   label         VARCHAR(255) NULL,
   labels_json   TEXT         NULL,
   amount        BIGINT       NOT NULL,
   unit          VARCHAR(8)   NOT NULL,
   vat_percent   DECIMAL(5,2) NOT NULL,
-  PRIMARY KEY (price_list_id, code)
+  PRIMARY KEY (price_list_id, product_id, code)
 );
 
 CREATE TABLE discounts (

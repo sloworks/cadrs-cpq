@@ -19,7 +19,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `src/Lang/`, `web/src/i18n/` | The server's and the pages' words per language (English, Finnish); [docs/languages.md](docs/languages.md) |
 | `src/bootstrap.php` | Class autoloader (no Composer) |
 | `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
-| `public/` | Web root: `index.html` (configurator), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
+| `public/` | Web root: `index.html` (configurator: a switch between published products, or `data-product` on `<main>` pins one), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
 | `web/src/` | Page sources (TypeScript), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` the product page's 3D view on the CADrs viewer, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
 | `web/viewer/` | The CADrs viewer, shared by the product page and the standalone `public/viewer.html` ([docs/viewer.md](docs/viewer.md)); its own words in `web/viewer/src/i18n/` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
@@ -51,7 +51,9 @@ commands), then:
    used. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
-   number; each, per m² or once per product), VAT per line, discounts from a minimum order.
+   number; each, per m² or once per product), VAT per line, discounts from a minimum order. Lines are
+   under **All products** or under one product, whose own line wins for that product; each product's
+   section offers the codes its BOM uses that have no line yet.
    The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`; the sample chair
    needs `BASE`, `SEAT-FABRIC`, `BACK-FABRIC`, `SEAT-LEATHER`, `BACK-LEATHER` (per m²), `LEG-CHAIR`,
    `FRAME-CHAIR` and `ARMREST`.

@@ -66,6 +66,7 @@ export async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  products: (lang: string) => call<{ id: string; name: string }[]>(`/api/products?lang=${encodeURIComponent(lang)}`),
   product: (id: string, lang: string) => call<ProductConfig>(`/api/products/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`),
   check: (id: string, values: Values, quantity: number, extras: string[]) =>
     call<CheckResult>(`/api/products/${encodeURIComponent(id)}/check`, {

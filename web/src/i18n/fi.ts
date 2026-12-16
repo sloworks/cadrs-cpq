@@ -8,6 +8,7 @@ export const fi: Messages = {
   'lang.fi': 'suomi',
   'unit.deg': 'astetta',
 
+  'cfg.chooseProduct': 'Valitse tuote',
   'cfg.extras': 'Lisävalinnat',
   'cfg.included': '{price}, sisältyy',
   'cfg.quantity': 'Määrä',
@@ -171,6 +172,10 @@ export const fi: Messages = {
   'adm.unitEach': 'kpl',
   'adm.unitM2': 'm²',
   'adm.amountKind': 'summa',
+  'adm.allProductsHint': 'Rivit, joita kaikki tuotteet käyttävät, ellei tuotteella ole omaa riviä samalla koodilla: lisävalinnat kuten toimitus tai yhteinen BASE.',
+  'adm.productLinesHint': 'Tämän tuotteen omat rivit. Täällä oleva rivi voittaa kaikkien tuotteiden rivin samalla koodilla, vain tälle tuotteelle.',
+  'adm.codesInBom': 'Tarvittavat koodit (+ lisää rivin):',
+  'adm.addMissingCodes': 'Lisää kaikki {count} puuttuvaa',
   'adm.addPriceLine': 'Lisää hintarivi',
   'adm.addDiscount': 'Lisää alennus',
   'adm.pricesHint': 'BOM-rivi hinnoitellaan sen priceCode-koodilla (tai osanumerolla); BASE lisätään kerran tuotetta kohden; lisävalinnoilla on omat koodinsa. Summat ovat verottomia. Nimet ovat sitä, mitä asiakas lukee kullakin kielellä; jos nimi on tyhjä, näkyy oletuskielen nimi.',

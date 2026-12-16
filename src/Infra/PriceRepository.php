@@ -8,7 +8,7 @@ use Cpq\Core\Pricing;
 use Cpq\Core\UserError;
 
 /**
- * Price lists. Line and discount labels are per language: `label` holds the default language's text and
+ * Price lists. A line has a product id, or none to price every product; a product's own line wins. Line and discount labels are per language: `label` holds the default language's text and
  * `labels_json` every language's, so a list saved before languages still reads.
  */
 final class PriceRepository
@@ -17,8 +17,8 @@ final class PriceRepository
     {
     }
 
-    /** Prices with labels in $lang (else the default language's). @return array{currency:string,pricing:Pricing}|null */
-    public function load(string $priceListId, float $defaultVat, string $lang = 'en'): ?array
+    /** Prices for $productId (null: only the shared lines) with labels in $lang (else the default language's). @return array{currency:string,pricing:Pricing}|null */
+    public function load(string $priceListId, float $defaultVat, string $lang = 'en', ?string $productId = null): ?array
     {
         $q = $this->db->prepare('SELECT currency FROM price_lists WHERE id = ?');
         $q->execute([$priceListId]);
@@ -27,8 +27,8 @@ final class PriceRepository
             return null;
         }
         $lines = [];
-        $q = $this->db->prepare('SELECT code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ?');
-        $q->execute([$priceListId]);
+        $q = $this->db->prepare("SELECT code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ? AND product_id IN ('', ?) ORDER BY product_id");
+        $q->execute([$priceListId, (string) $productId]);
         foreach ($q->fetchAll() as $r) {
             $lines[$r['code']] = ['amount' => (int) $r['amount'], 'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent'],
                 'label' => Labels::pick($this->labels($r), $lang, $this->defaultLanguage) ?? $r['code']];
@@ -57,9 +57,9 @@ final class PriceRepository
         if ($list === false) {
             return null;
         }
-        $q = $this->db->prepare('SELECT code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ? ORDER BY code');
+        $q = $this->db->prepare('SELECT product_id, code, label, labels_json, amount, unit, vat_percent FROM price_lines WHERE price_list_id = ? ORDER BY product_id, code');
         $q->execute([$id]);
-        $lines = array_map(fn ($r) => ['code' => $r['code'], 'label' => $r['label'], 'labels' => (object) $this->labels($r), 'amount' => (int) $r['amount'],
+        $lines = array_map(fn ($r) => ['productId' => $r['product_id'] === '' ? null : $r['product_id'], 'code' => $r['code'], 'label' => $r['label'], 'labels' => (object) $this->labels($r), 'amount' => (int) $r['amount'],
             'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent']], $q->fetchAll());
         $q = $this->db->prepare('SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ? ORDER BY min_net');
         $q->execute([$id]);
@@ -84,16 +84,17 @@ final class PriceRepository
             $this->db->prepare('DELETE FROM price_lists WHERE id = ?')->execute([$id]);
             $this->db->prepare('INSERT INTO price_lists (id, name, currency, valid_from, valid_to) VALUES (?, ?, ?, NULL, NULL)')
                 ->execute([$id, (string) $list['name'], $list['currency']]);
-            $ins = $this->db->prepare('INSERT INTO price_lines (price_list_id, code, label, labels_json, amount, unit, vat_percent) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $ins = $this->db->prepare('INSERT INTO price_lines (price_list_id, product_id, code, label, labels_json, amount, unit, vat_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             $seen = [];
             foreach ($list['lines'] as $l) {
                 $code = trim((string) ($l['code'] ?? ''));
+                $product = (string) ($l['productId'] ?? '');
                 $unit = $l['unit'] ?? 'each';
                 $vat = (float) ($l['vatPercent'] ?? $defaultVat);
-                if ($code === '' || isset($seen[$code])) {
+                if ($code === '' || isset($seen[$product][$code])) {
                     throw $code === '' ? new UserError('err.lineNoCode') : new UserError('err.codeTwice', ['code' => $code]);
                 }
-                $seen[$code] = true;
+                $seen[$product][$code] = true;
                 if (!in_array($unit, ['each', 'm2', 'fixed'], true)) {
                     throw new UserError('err.unit', ['unit' => (string) $unit]);
                 }
@@ -101,7 +102,7 @@ final class PriceRepository
                     throw new UserError('err.codeVat', ['code' => $code]);
                 }
                 [$label, $labels] = $this->typed($l);
-                $ins->execute([$id, $code, $label, $labels, (int) $l['amount'], $unit, $vat]);
+                $ins->execute([$id, $product, $code, $label, $labels, (int) $l['amount'], $unit, $vat]);
             }
             $ins = $this->db->prepare('INSERT INTO discounts (id, price_list_id, label, labels_json, percent, amount, min_net) VALUES (?, ?, ?, ?, ?, ?, ?)');
             foreach ($list['discounts'] ?? [] as $d) {

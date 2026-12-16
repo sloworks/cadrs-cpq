@@ -29,6 +29,7 @@ use Cpq\Infra\UploadError;
  * Messages come in the language of ?lang=, else the Accept-Language header the pages send (I18n::fromRequest).
  *
  * Public:
+ *   GET  /api/products?lang=en                      published products: [{id, name}]
  *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
@@ -51,8 +52,8 @@ use Cpq\Infra\UploadError;
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
- *   GET  /api/admin/price-lists/{id}                with canEditList and each line's editable
- *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}; each line and discount has labels: {en, fi}; only changed lines are checked against the user
+ *   GET  /api/admin/price-lists/{id}                with canEditList, each line's productId (null: every product) and editable, and products: [{id, name, codes}] their BOMs' price codes
+ *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}; each line has productId or null; each line and discount has labels: {en, fi}; only changed lines are checked against the user
  *   GET  /api/admin/options                         commercial options, each with editable
  *   PUT  /api/admin/options                         [{code, labels: {en, fi}, productId?, always?}]; only changed extras are checked against the user
  *   GET  /api/admin/settings
@@ -124,6 +125,9 @@ final class App
                     return Response::error($e->in($this->t), 403);
                 }
             }
+            if ($method === 'GET' && $path === '/api/products') {
+                return Response::json($this->publishedProducts($this->t->language));
+            }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body, $headers);
             }
@@ -181,6 +185,25 @@ final class App
     }
 
     /** @return array<string,mixed> */
+    /** @return list<array{id:string,name:string}> */
+    private function publishedProducts(string $lang): array
+    {
+        $out = [];
+        foreach ($this->packages->products() as $p) {
+            $m = $p['published'] === null ? null : $this->packages->publishedManifest($p['id']);
+            if ($m !== null) {
+                $out[] = ['id' => $m->id(), 'name' => $this->productName($m, $lang)];
+            }
+        }
+        return $out;
+    }
+
+    private function productName(Manifest $m, string $lang): string
+    {
+        $name = Labels::merge($m->product['name'] ?? null, $this->labels->overrides($m->id())['product'] ?? [], $this->defaultLanguage);
+        return $name[$lang] ?? $name[$this->defaultLanguage] ?? $m->id();
+    }
+
     private function publicConfig(Manifest $m, string $lang): array
     {
         $over = $this->labels->overrides($m->id());
@@ -224,7 +247,12 @@ final class App
     private function offeredOptions(string $productId, string $lang): array
     {
         $list = $this->prices->get((string) ($this->config['priceList'] ?? 'default'));
-        $amounts = array_column($list['lines'] ?? [], 'amount', 'code');
+        $amounts = [];
+        foreach ($list['lines'] ?? [] as $l) {
+            if ($l['productId'] === null || $l['productId'] === $productId) {
+                $amounts[$l['code']] = $l['productId'] === null ? ($amounts[$l['code']] ?? $l['amount']) : $l['amount'];
+            }
+        }
         $out = [];
         foreach ($this->options->forProduct($productId) as $o) {
             if (isset($amounts[$o['code']])) {
@@ -278,7 +306,7 @@ final class App
         $result['bom'] = $bom;
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
-        $pl = $this->priceList($lang);
+        $pl = $this->priceList($lang, $m->id());
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));
             $result['extras'] = array_values(array_column(array_filter($this->offeredOptions($m->id(), $lang),
@@ -497,8 +525,9 @@ final class App
         }
         if ($method === 'GET' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
             $list = $this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []];
-            $list['lines'] = array_map(fn ($l) => $l + ['editable' => $access->canEditPriceCode($l['code'])], $list['lines']);
-            return Response::json($list + ['canEditList' => $access->super]);
+            $list['lines'] = array_map(fn ($l) => $l + ['editable' => $this->canEditLine($access, $l)], $list['lines']);
+            $products = array_map(fn ($p) => ['id' => $p['id'], 'name' => $p['name'], 'codes' => $this->packages->priceCodes($p['id'])], $this->packages->products());
+            return Response::json($list + ['canEditList' => $access->super, 'products' => $products]);
         }
         if ($method === 'PUT' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
             $new = $this->jsonBody($body);
@@ -652,9 +681,10 @@ final class App
             return;
         }
         $norm = fn (array $ls) => array_column(array_map(fn ($l) => [
-            'code' => trim((string) ($l['code'] ?? '')), 'label' => $this->labelKey($l), 'amount' => (int) ($l['amount'] ?? 0),
+            'key' => ($l['productId'] ?? '') . "\n" . trim((string) ($l['code'] ?? '')),
+            'productId' => ($l['productId'] ?? null) ?: null, 'code' => trim((string) ($l['code'] ?? '')), 'label' => $this->labelKey($l), 'amount' => (int) ($l['amount'] ?? 0),
             'unit' => (string) ($l['unit'] ?? 'each'), 'vat' => round((float) ($l['vatPercent'] ?? -1), 2),
-        ], $ls), null, 'code');
+        ], $ls), null, 'key');
         $discounts = fn (array $ds) => array_map(fn ($d) => [$this->labelKey($d), isset($d['percent']) ? (float) $d['percent'] : null,
             isset($d['amount']) ? (int) $d['amount'] : null, (int) ($d['minNet'] ?? 0)], $ds);
         if ($old === null || (string) ($new['name'] ?? '') !== $old['name'] || ($new['currency'] ?? '') !== $old['currency']
@@ -663,12 +693,18 @@ final class App
         }
         $before = $norm($old['lines']);
         $after = $norm((array) ($new['lines'] ?? []));
-        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $code) {
-            $code = (string) $code;
-            if (($before[$code] ?? null) != ($after[$code] ?? null) && !$access->canEditPriceCode($code)) {
-                throw new Forbidden('forbid.priceCode', ['code' => $code]);
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
+            $line = $after[$key] ?? $before[$key];
+            if (($before[$key] ?? null) != ($after[$key] ?? null) && !$this->canEditLine($access, $line)) {
+                throw new Forbidden('forbid.priceCode', ['code' => $line['code']]);
             }
         }
+    }
+
+    /** A product's own line belongs to its owners; a shared line follows the products its code prices. @param array<string,mixed> $line */
+    private function canEditLine(Access $access, array $line): bool
+    {
+        return ($line['productId'] ?? null) ? $access->canEditProduct((string) $line['productId']) : $access->canEditPriceCode((string) $line['code']);
     }
 
     /**
@@ -777,9 +813,9 @@ final class App
     }
 
     /** The price list with its line labels in $lang. @return array{currency:string,pricing:\Cpq\Core\Pricing}|null */
-    private function priceList(string $lang): ?array
+    private function priceList(string $lang, ?string $productId = null): ?array
     {
-        return $this->prices->load((string) ($this->config['priceList'] ?? 'default'), (float) ($this->config['defaultVatPercent'] ?? 25.5), $lang);
+        return $this->prices->load((string) ($this->config['priceList'] ?? 'default'), (float) ($this->config['defaultVatPercent'] ?? 25.5), $lang, $productId);
     }
 
     /** @return array<string,mixed> */

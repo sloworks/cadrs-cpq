@@ -45,9 +45,9 @@ interface LabelSheet { productId: string; version: string; canEdit: boolean; def
 interface Product { id: string; name: string; published: string | null; owners: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
-interface PriceLine { code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
+interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
 interface Discount { label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
-interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean }
+interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean; products?: { id: string; name: string; codes: string[] }[] }
 interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; editable?: boolean }
 interface User { email: string; super: boolean; active: boolean; createdAt: string }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
@@ -470,11 +470,10 @@ async function pricesPage(main: HTMLElement): Promise<void> {
   const settings = await admin<Settings>('GET', '/settings');
   const name = input({ value: list.name || t('adm.defaultList') });
   const currency = input({ value: list.currency, maxlength: '3', size: '4', pattern: '[A-Za-z]{3}', required: true });
-  const linesBody = el('tbody');
   const discBody = el('tbody');
   const cur = () => currency.value.toUpperCase();
 
-  const lineRow = (l: Partial<PriceLine> = {}) => {
+  const lineRow = (body: HTMLTableSectionElement, l: Partial<PriceLine> = {}) => {
     const units: [string, Key][] = [['each', 'adm.unitEach'], ['m2', 'adm.unitM2'], ['fixed', 'adm.unitOnceProduct']];
     const unit = el('select', {}, ...units.map(([v, k]) => el('option', { value: v }, t(k)))) as HTMLSelectElement;
     unit.value = l.unit ?? 'each';
@@ -489,8 +488,51 @@ async function pricesPage(main: HTMLElement): Promise<void> {
       readOnly(tr);
       tr.title = t('adm.priceCodeLocked');
     }
-    linesBody.append(tr);
+    body.append(tr);
+    return tr;
   };
+
+  // One section for the lines every product shares, then one per product with the codes its BOM uses.
+  const products = [...(list.products ?? [])];
+  for (const l of list.lines) {
+    if (l.productId && !products.some((p) => p.id === l.productId)) products.push({ id: l.productId, name: l.productId, codes: [] });
+  }
+  const bodies: [string | null, HTMLTableSectionElement][] = [];
+  const section = (productId: string | null, title: string, hint: string, codes: string[]) => {
+    const body = el('tbody');
+    body.dataset.product = productId ?? '';
+    bodies.push([productId, body]);
+    list.lines.filter((l) => (l.productId ?? null) === productId).forEach((l) => lineRow(body, l));
+    const chips = el('p', { class: 'product-codes-row' });
+    const wanted = productId ? ['BASE', ...[...codes].sort()] : [];
+    const renderChips = () => {
+      const have = new Set([...body.rows].map((tr) => field(tr, 'code')));
+      const missing = wanted.filter((c) => !have.has(c));
+      if (!wanted.length) { chips.replaceChildren(); return; }
+      const add = (c: string) => lineRow(body, { code: c, unit: c === 'BASE' ? 'fixed' : 'each' });
+      const all = el('button', { type: 'button', class: 'link' }, t('adm.addMissingCodes', { count: missing.length }));
+      all.addEventListener('click', () => { missing.forEach(add); renderChips(); });
+      chips.replaceChildren(el('span', { class: 'hint' }, `${t('adm.codesInBom')} `), ...wanted.map((c) => {
+        if (have.has(c)) return el('span', { class: 'chip priced' }, `✓ ${c}`);
+        const b = el('button', { type: 'button', class: 'chip' }, `+ ${c}`);
+        b.addEventListener('click', () => { add(c); renderChips(); });
+        return b;
+      }), ...(missing.length > 1 ? [all] : []));
+    };
+    body.addEventListener('input', renderChips);
+    body.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).closest('button')) setTimeout(renderChips); });
+    renderChips();
+    const addLine = el('button', { type: 'button' }, t('adm.addPriceLine'));
+    addLine.addEventListener('click', () => { lineRow(body); renderChips(); });
+    return el('section', { class: 'price-section' },
+      el('h2', {}, title), el('p', { class: 'hint' }, hint), chips,
+      el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.label'), ...heads('adm.unit', 'adm.amount', 'adm.vatPercent', ''))), body), addLine);
+  };
+  const sections = [
+    section(null, t('adm.allProducts'), t('adm.allProductsHint'), []),
+    ...products.map((p) => section(p.id, p.name, t('adm.productLinesHint'), p.codes)),
+  ];
+
   const discRow = (d: Partial<Discount> = {}) => {
     const kind = el('select', {}, el('option', { value: 'percent' }, '%'), el('option', { value: 'amount' }, t('adm.amountKind'))) as HTMLSelectElement;
     kind.value = d.amount !== undefined ? 'amount' : 'percent';
@@ -500,11 +542,8 @@ async function pricesPage(main: HTMLElement): Promise<void> {
       el('td', {}, input({ value: major(d.minNet ?? 0, list.currency), class: 'n min', inputmode: 'decimal' })),
       removeCell()));
   };
-  list.lines.forEach((l) => lineRow(l));
   list.discounts.forEach((d) => discRow(d));
   const listLocked = list.canEditList === false;
-  const addLine = el('button', { type: 'button' }, t('adm.addPriceLine'));
-  addLine.addEventListener('click', () => lineRow());
   const addDisc = el('button', { type: 'button' }, t('adm.addDiscount'));
   addDisc.addEventListener('click', () => discRow());
 
@@ -512,7 +551,7 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     el('h1', {}, t('adm.prices')),
     el('p', { class: 'hint' }, t('adm.pricesHint')),
     el('label', {}, `${t('adm.name')} `, name), ' ', el('label', {}, `${t('adm.currency')} `, currency),
-    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.label'), ...heads('adm.unit', 'adm.amount', 'adm.vatPercent', ''))), linesBody), addLine,
+    ...sections,
     el('h2', {}, t('adm.discounts')),
     el('p', { class: 'hint' }, t('adm.discountsHint')),
     el('table', {}, el('thead', {}, el('tr', {}, ...labelHeads('adm.label'), ...heads('adm.discount', 'adm.minimumOrder', ''))), discBody), addDisc,
@@ -526,10 +565,10 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     ev.preventDefault();
     try {
       const c = cur();
-      const lines = [...linesBody.rows].map((tr) => ({
-        code: field(tr, 'code'), labels: readLabels(tr), unit: tr.querySelector('select')!.value,
+      const lines = bodies.flatMap(([productId, body]) => [...body.rows].map((tr) => ({
+        productId, code: field(tr, 'code'), labels: readLabels(tr), unit: tr.querySelector('select')!.value,
         amount: minor(field(tr, 'amount'), c), vatPercent: Number(field(tr, 'vat').replace(',', '.')),
-      }));
+      })));
       const discounts = [...discBody.rows].map((tr) => {
         const value = field(tr, 'value');
         const kind = tr.querySelector('select')!.value;

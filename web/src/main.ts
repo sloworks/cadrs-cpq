@@ -4,7 +4,8 @@ import { Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
-const productId = params.get('product') ?? root.dataset.product ?? 'table-basic';
+// A page's data-product pins one product; otherwise ?product= or the first published one, with a switch.
+const pinned = root.dataset.product;
 // Also sets <html lang>, which the viewer reads its language from.
 const lang = useLanguage(chooseLanguage(root.dataset.lang ?? document.documentElement.lang));
 
@@ -24,6 +25,8 @@ function money(minor: number, currency: string): string {
 const unit = (u: string) => (u === 'deg' ? t('unit.deg') : u);
 
 async function start(): Promise<void> {
+  const products = pinned ? [] : await api.products(lang).catch(() => []);
+  const productId = pinned ?? params.get('product') ?? products[0]?.id ?? 'table-basic';
   const cfg = await api.product(productId, lang);
   document.title = cfg.product.name;
   const values: Values = {};
@@ -39,7 +42,7 @@ async function start(): Promise<void> {
   const priceBox = el('div', { class: 'price' });
   const bomBox = el('details', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
-  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), languageSwitch()), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
+  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), productSwitch(products, productId), languageSwitch()), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
   const viewer = new Viewer(viewerHost);
 
   const controls = new Map<string, HTMLElement>();
@@ -186,3 +189,15 @@ function control(input: Input, values: Values, changed: () => void): HTMLElement
 }
 
 start().catch((e) => { root.textContent = t('cfg.startFailed', { error: (e as Error).message }); });
+
+/** A select of the published products that reloads the page on another, or nothing for one. */
+function productSwitch(products: { id: string; name: string }[], current: string): HTMLElement | string {
+  if (products.length < 2) return '';
+  const box = el('select', { class: 'lang-switch product-switch', 'aria-label': t('cfg.chooseProduct') }, ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
+  box.value = current;
+  box.addEventListener('change', () => {
+    params.set('product', box.value);
+    location.search = params.toString();
+  });
+  return box;
+}

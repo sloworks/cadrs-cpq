@@ -7,6 +7,7 @@ export const en = {
   'unit.deg': 'deg',
 
   // Configurator page
+  'cfg.chooseProduct': 'Choose a product',
   'cfg.extras': 'Extras',
   'cfg.included': '{price}, included',
   'cfg.quantity': 'Quantity',
@@ -174,6 +175,10 @@ export const en = {
   'adm.unitEach': 'each',
   'adm.unitM2': 'per m²',
   'adm.amountKind': 'amount',
+  'adm.allProductsHint': 'Lines every product uses unless it has its own line with the same code: extras such as delivery, or a common BASE.',
+  'adm.productLinesHint': "This product's own lines. A line here wins over an all-products line with the same code, for this product only.",
+  'adm.codesInBom': 'Codes it needs (+ adds a line):',
+  'adm.addMissingCodes': 'Add all {count} missing',
   'adm.addPriceLine': 'Add price line',
   'adm.addDiscount': 'Add discount',
   'adm.pricesHint': "A BOM row is priced by its priceCode (or part number); BASE is added once per product; extras use their own code. Amounts exclude VAT. Labels are what the customer reads in each language; where one is empty, the default language's shows.",
