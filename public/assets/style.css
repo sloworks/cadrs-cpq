@@ -85,7 +85,14 @@ header.top { display: flex; align-items: baseline; justify-content: space-betwee
 .product-codes-row { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .chip { font: inherit; font-size: .85rem; padding: 2px 8px; border: 1px solid #c9c9c4; border-radius: 12px; background: #fff; cursor: pointer; }
 .chip.priced { border-color: transparent; background: #eef3ea; color: #355; cursor: default; }
-header.top .product-switch { margin-left: auto; }
+nav.catalog { margin: 0 0 16px; }
+nav.catalog .categories { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid #ddd; }
+nav.catalog .categories button { font: inherit; border: 0; background: none; padding: 6px 12px; cursor: pointer; color: #555; border-bottom: 2px solid transparent; }
+nav.catalog .categories button.on { color: #111; border-bottom-color: #111; font-weight: 600; }
+nav.catalog .catalog-products { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; }
+nav.catalog .catalog-products a { padding: 4px 12px; border: 1px solid #c9c9c4; border-radius: 16px; color: inherit; text-decoration: none; }
+nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-color: #1d1d1b; }
+.product-categories label { margin-right: 8px; }
 .lang-switch { font: inherit; font-size: .9rem; padding: 2px 6px; border: 1px solid #c9c9c4; border-radius: 6px; background: #fff; }
 .admin-page .owner-picks { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
 .admin-page .owners { display: grid; gap: 6px; margin: 8px 0; }

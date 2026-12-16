@@ -65,8 +65,11 @@ export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+/** Published products and the categories that hold them, in order. */
+export interface Catalog { categories: { id: string; name: string; products: string[] }[]; products: { id: string; name: string }[] }
+
 export const api = {
-  products: (lang: string) => call<{ id: string; name: string }[]>(`/api/products?lang=${encodeURIComponent(lang)}`),
+  products: (lang: string) => call<Catalog>(`/api/products?lang=${encodeURIComponent(lang)}`),
   product: (id: string, lang: string) => call<ProductConfig>(`/api/products/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`),
   check: (id: string, values: Values, quantity: number, extras: string[]) =>
     call<CheckResult>(`/api/products/${encodeURIComponent(id)}/check`, {

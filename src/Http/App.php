@@ -11,6 +11,7 @@ use Cpq\Core\Manifest;
 use Cpq\Core\UserError;
 use Cpq\Infra\Access;
 use Cpq\Infra\AdminAuth;
+use Cpq\Infra\CategoryRepository;
 use Cpq\Infra\FileStore;
 use Cpq\Infra\Forbidden;
 use Cpq\Infra\LabelRepository;
@@ -29,7 +30,7 @@ use Cpq\Infra\UploadError;
  * Messages come in the language of ?lang=, else the Accept-Language header the pages send (I18n::fromRequest).
  *
  * Public:
- *   GET  /api/products?lang=en                      published products: [{id, name}]
+ *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only
  *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
@@ -48,8 +49,11 @@ use Cpq\Infra\UploadError;
  *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
  *   POST /api/admin/packages/{id}/{version}/publish
  *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
- *   GET  /api/admin/products                        products with their package versions, owners and canEdit
+ *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
+ *   PUT  /api/admin/products/{id}/categories        {categories: [id]}: at least one
+ *   GET  /api/admin/categories                      [{id, label, labels, products}] in order
+ *   PUT  /api/admin/categories                      [{id?, labels}] (super admin): without id is new, left out is removed, unless a product would be in none
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
  *   GET  /api/admin/price-lists/{id}                with canEditList, each line's productId (null: every product) and editable, and products: [{id, name, codes}] their BOMs' price codes
@@ -74,6 +78,7 @@ final class App
     private PriceRepository $prices;
     private LabelRepository $labels;
     private OptionRepository $options;
+    private CategoryRepository $categories;
     private SettingsRepository $settings;
     private AdminAuth $auth;
     private QuoteService $quotes;
@@ -94,6 +99,7 @@ final class App
         $this->settings = new SettingsRepository($db);
         $this->auth = new AdminAuth($db);
         $this->owners = new ProductOwners($db);
+        $this->categories = new CategoryRepository($db, $this->defaultLanguage);
         $this->quotes = new QuoteService($db, $files, $mailer, $this->settings, (string) ($config['baseUrl'] ?? ''));
     }
 
@@ -185,17 +191,25 @@ final class App
     }
 
     /** @return array<string,mixed> */
-    /** @return list<array{id:string,name:string}> */
+    /** Published products and the categories that hold any of them. @return array{categories:list<array<string,mixed>>,products:list<array{id:string,name:string}>} */
     private function publishedProducts(string $lang): array
     {
-        $out = [];
+        $products = [];
         foreach ($this->packages->products() as $p) {
             $m = $p['published'] === null ? null : $this->packages->publishedManifest($p['id']);
             if ($m !== null) {
-                $out[] = ['id' => $m->id(), 'name' => $this->productName($m, $lang)];
+                $products[] = ['id' => $m->id(), 'name' => $this->productName($m, $lang)];
             }
         }
-        return $out;
+        $ids = array_column($products, 'id');
+        $categories = [];
+        foreach ($this->categories->all() as $c) {
+            $in = array_values(array_filter($ids, fn ($id) => in_array($id, $c['products'], true)));
+            if ($in !== []) {
+                $categories[] = ['id' => $c['id'], 'name' => Labels::pick($c['labels'], $lang, $this->defaultLanguage) ?? $c['label'], 'products' => $in];
+            }
+        }
+        return ['categories' => $categories, 'products' => $products];
     }
 
     private function productName(Manifest $m, string $lang): string
@@ -519,9 +533,25 @@ final class App
             $this->owners->set($m[1], $this->ownerList((array) ($this->jsonBody($body)['owners'] ?? []), false));
             return Response::json(['owners' => $this->owners->of($m[1])]);
         }
+        if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/categories$#', $path, $m)) {
+            if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {
+                return $this->error('err.notFound', 404);
+            }
+            $access->product($m[1]);
+            $this->categories->setForProduct($m[1], (array) ($this->jsonBody($body)['categories'] ?? []));
+            return Response::json(['categories' => $this->categories->of($m[1])]);
+        }
+        if ($path === '/categories' && $method === 'GET') {
+            return Response::json($this->categories->all());
+        }
+        if ($path === '/categories' && $method === 'PUT') {
+            $access->super('forbid.categories');
+            $this->categories->save(array_values($this->jsonBody($body)), array_column($this->packages->products(), 'id'));
+            return Response::json($this->categories->all());
+        }
         if ($method === 'GET' && $path === '/products') {
             $owners = $this->owners->all();
-            return Response::json(array_map(fn ($p) => $p + ['owners' => $owners[$p['id']] ?? [], 'canEdit' => $access->canEditProduct($p['id'])], $this->packages->products()));
+            return Response::json(array_map(fn ($p) => $p + ['owners' => $owners[$p['id']] ?? [], 'categories' => $this->categories->of($p['id']), 'canEdit' => $access->canEditProduct($p['id'])], $this->packages->products()));
         }
         if ($method === 'GET' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
             $list = $this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []];
@@ -620,6 +650,7 @@ final class App
         if ($isNew) {
             // The uploader owns it too, or a user could not send the files it still needs.
             $this->owners->set($id, $access->email === 'admin token' ? $owners : array_merge([$access->email], $owners));
+            $this->categories->ensure($id);
         }
         return $started;
     }

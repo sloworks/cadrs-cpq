@@ -1,4 +1,4 @@
-import { api, ApiError, sameValues, type CheckResult, type Input, type ProductConfig, type Values } from './api';
+import { api, ApiError, sameValues, type Catalog, type CheckResult, type Input, type ProductConfig, type Values } from './api';
 import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
 import { Viewer } from './viewer';
 
@@ -25,8 +25,8 @@ function money(minor: number, currency: string): string {
 const unit = (u: string) => (u === 'deg' ? t('unit.deg') : u);
 
 async function start(): Promise<void> {
-  const products = pinned ? [] : await api.products(lang).catch(() => []);
-  const productId = pinned ?? params.get('product') ?? products[0]?.id ?? 'table-basic';
+  const catalog = pinned ? { categories: [], products: [] } : await api.products(lang).catch(() => ({ categories: [], products: [] }));
+  const productId = pinned ?? params.get('product') ?? catalog.categories[0]?.products[0] ?? catalog.products[0]?.id ?? 'table-basic';
   const cfg = await api.product(productId, lang);
   document.title = cfg.product.name;
   const values: Values = {};
@@ -42,7 +42,7 @@ async function start(): Promise<void> {
   const priceBox = el('div', { class: 'price' });
   const bomBox = el('details', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
-  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), productSwitch(products, productId), languageSwitch()), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
+  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), languageSwitch()), catalogNav(catalog, productId), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
   const viewer = new Viewer(viewerHost);
 
   const controls = new Map<string, HTMLElement>();
@@ -190,14 +190,27 @@ function control(input: Input, values: Values, changed: () => void): HTMLElement
 
 start().catch((e) => { root.textContent = t('cfg.startFailed', { error: (e as Error).message }); });
 
-/** A select of the published products that reloads the page on another, or nothing for one. */
-function productSwitch(products: { id: string; name: string }[], current: string): HTMLElement | string {
-  if (products.length < 2) return '';
-  const box = el('select', { class: 'lang-switch product-switch', 'aria-label': t('cfg.chooseProduct') }, ...products.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
-  box.value = current;
-  box.addEventListener('change', () => {
-    params.set('product', box.value);
-    location.search = params.toString();
-  });
-  return box;
+/** Category tabs and the chosen category's products; picking a product reloads the page on it. */
+function catalogNav(catalog: Catalog, current: string): HTMLElement | string {
+  if (catalog.products.length < 2 && catalog.categories.length < 2) return '';
+  const names = new Map(catalog.products.map((p) => [p.id, p.name]));
+  const wanted = params.get('category');
+  let open = catalog.categories.find((c) => c.id === wanted && c.products.includes(current))
+    ?? catalog.categories.find((c) => c.products.includes(current)) ?? catalog.categories[0];
+  const tabs = el('div', { class: 'categories', role: 'tablist' });
+  const items = el('div', { class: 'catalog-products' });
+  const render = () => {
+    tabs.replaceChildren(...catalog.categories.map((c) => {
+      const b = el('button', { type: 'button', role: 'tab', class: c === open ? 'on' : '', 'aria-selected': String(c === open) }, c.name);
+      b.addEventListener('click', () => { open = c; render(); });
+      return b;
+    }));
+    items.replaceChildren(...(open?.products ?? []).map((id) => {
+      const a = el('a', { href: `?${new URLSearchParams({ ...Object.fromEntries(params), product: id, category: open!.id })}`, class: id === current ? 'on' : '' }, names.get(id) ?? id);
+      if (id === current) a.setAttribute('aria-current', 'page');
+      return a;
+    }));
+  };
+  render();
+  return el('nav', { class: 'catalog', 'aria-label': t('cfg.chooseProduct') }, tabs, items);
 }

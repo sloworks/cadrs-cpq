@@ -42,7 +42,8 @@ interface QuoteDetail {
 }
 interface LabelItem { target: string; kind: 'product' | 'input' | 'row'; parent?: string; package: Record<string, string>; edits: Record<string, string> }
 interface LabelSheet { productId: string; version: string; canEdit: boolean; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
-interface Product { id: string; name: string; published: string | null; owners: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
+interface Category { id: string; label: string; labels: Labels; products: string[] }
+interface Product { id: string; name: string; published: string | null; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
 interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
@@ -367,8 +368,57 @@ function ownersEditor(box: HTMLElement, p: Product, users: User[], done: () => v
   box.replaceChildren(form);
 }
 
+/** The categories table: a super admin renames, orders, adds and removes; others read it. */
+function categoriesEditor(categories: Category[], reload: () => Promise<void>): HTMLElement {
+  const body = el('tbody');
+  const row = (c: Partial<Category> = {}) => {
+    const up = el('button', { type: 'button', class: 'link', title: t('adm.moveUp') }, '↑');
+    up.addEventListener('click', () => { const tr = up.closest('tr')!; if (tr.previousElementSibling) body.insertBefore(tr, tr.previousElementSibling); });
+    const tr = el('tr', {}, ...labelCells(c.labels, c.label, true), el('td', { class: 'n' }, String(c.products?.length ?? 0)), el('td', {}, up), removeCell());
+    tr.dataset.id = c.id ?? '';
+    if (!me.super) readOnly(tr);
+    body.append(tr);
+  };
+  categories.forEach((c) => row(c));
+  const add = el('button', { type: 'button' }, t('adm.addCategory'));
+  add.addEventListener('click', () => row());
+  const form = el('form', { class: 'categories' },
+    el('p', { class: 'hint' }, t('adm.categoriesHint')),
+    el('table', {}, el('thead', {}, el('tr', {}, ...labelHeads('adm.categoryName'), ...heads('adm.productCount', '', ''))), body),
+    ...(me.super ? [add, ' ', el('button', { type: 'submit', class: 'primary' }, t('adm.saveCategories'))] : []));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await admin('PUT', '/categories', [...body.rows].map((tr) => ({ ...(tr.dataset.id ? { id: tr.dataset.id } : {}), labels: readLabels(tr) })));
+      await reload();
+      flash(document.querySelector('main')!, t('adm.categoriesSaved'), true);
+    } catch (e) { flash(form, (e as Error).message); }
+  });
+  return el('details', { class: 'categories-box' }, el('summary', {}, t('adm.categories'), ' ', el('span', { class: 'hint' }, categories.map((c) => c.label).join(', '))), form);
+}
+
+/** A product's category checkboxes; saving refuses none. */
+function productCategories(p: Product, categories: Category[]): HTMLElement {
+  const box = el('span', { class: 'product-categories' }, `${t('adm.categories')}: `);
+  for (const c of categories) {
+    const cb = input({ type: 'checkbox', value: c.id, checked: p.categories.includes(c.id) });
+    cb.disabled = !p.canEdit;
+    cb.addEventListener('change', async () => {
+      const ids = [...box.querySelectorAll<HTMLInputElement>('input:checked')].map((i) => i.value);
+      try {
+        p.categories = (await admin<{ categories: string[] }>('PUT', `/products/${encodeURIComponent(p.id)}/categories`, { categories: ids })).categories;
+      } catch (e) {
+        cb.checked = !cb.checked;
+        flash(box, (e as Error).message);
+      }
+    });
+    box.append(el('label', { class: 'check' }, cb, ` ${c.label}`), ' ');
+  }
+  return box;
+}
+
 async function productsPage(main: HTMLElement): Promise<void> {
-  const [products, users] = await Promise.all([admin<Product[]>('GET', '/products'), admin<User[]>('GET', '/users')]);
+  const [products, users, categories] = await Promise.all([admin<Product[]>('GET', '/products'), admin<User[]>('GET', '/users'), admin<Category[]>('GET', '/categories')]);
   const progress = el('p', { role: 'status' });
   const owners = el('span', { class: 'owner-picks' }, ...users.filter((u) => u.active && u.email !== me.email).map((u) =>
     el('label', { class: 'check' }, input({ type: 'checkbox', value: u.email }), ` ${u.email}`)));
@@ -413,6 +463,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
       el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ',
         editLabels, ' ', p.canEdit ? editOwners : ''),
       el('p', { class: 'hint' }, t('adm.ownersLine', { owners: p.owners.join(', ') || t('adm.noOwners') }) + (p.canEdit ? '' : ` ${t('adm.cannotChangeProduct')}`)),
+      el('p', {}, productCategories(p, categories)),
       labels,
       el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.version', 'adm.uploadedUtc', 'adm.files', 'adm.size', 'adm.status', ''))),
         el('tbody', {}, ...p.versions.map((v) => {
@@ -451,6 +502,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
       el('label', {}, publish, ` ${t('adm.publishWhenUploaded')}`),
       ...(owners.childElementCount ? [el('div', {}, `${t('adm.alsoOwnedBy')} `, owners)] : []), progress,
       el('p', { class: 'hint' }, `${t('adm.resumeHint')} ${t('adm.newVersionOwner')}`)),
+    categoriesEditor(categories, () => productsPage(main)),
     ...(list.length ? list : [el('p', {}, t('adm.noProducts'))]));
 }
 

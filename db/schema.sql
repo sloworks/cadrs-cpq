@@ -78,6 +78,20 @@ CREATE TABLE discounts (
   min_net       BIGINT       NOT NULL
 );
 
+-- Categories on the customer page; every product is in at least one (CategoryRepository).
+CREATE TABLE categories (
+  id          VARCHAR(32)  NOT NULL PRIMARY KEY,
+  label       VARCHAR(255) NOT NULL,
+  labels_json TEXT         NULL,
+  sort        INT          NOT NULL
+);
+
+CREATE TABLE product_categories (
+  product_id  VARCHAR(64) NOT NULL,
+  category_id VARCHAR(32) NOT NULL,
+  PRIMARY KEY (product_id, category_id)
+);
+
 -- Options the customer can add that are not in the CADrs model (delivery, assembly).
 -- Priced by the price line with the same code; product_id NULL offers it on every product.
 -- always_included 1: added to every quote of the product, the customer cannot leave it out.

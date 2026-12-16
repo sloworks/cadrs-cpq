@@ -19,7 +19,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `src/Lang/`, `web/src/i18n/` | The server's and the pages' words per language (English, Finnish); [docs/languages.md](docs/languages.md) |
 | `src/bootstrap.php` | Class autoloader (no Composer) |
 | `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
-| `public/` | Web root: `index.html` (configurator: a switch between published products, or `data-product` on `<main>` pins one), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
+| `public/` | Web root: `index.html` (configurator: category tabs and their published products, or `data-product` on `<main>` pins one), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
 | `web/src/` | Page sources (TypeScript), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` the product page's 3D view on the CADrs viewer, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
 | `web/viewer/` | The CADrs viewer, shared by the product page and the standalone `public/viewer.html` ([docs/viewer.md](docs/viewer.md)); its own words in `web/viewer/src/i18n/` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
@@ -47,7 +47,8 @@ commands), then:
 
 1. **Products**: pick the `samples/table-basic` folder (or a `.cadrs-product` file). Large packages
    can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
-   **Delete** removes a version that is not published and no quote uses, with the files only it
+   **Categories** group products on the customer page; each product is in at least one, and a new
+   one goes into the first. **Delete** removes a version that is not published and no quote uses, with the files only it
    used. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part

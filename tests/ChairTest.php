@@ -65,7 +65,7 @@ foreach ($t['needed'] as $path) {
     $chairApp->handle('PUT', "/api/admin/packages/table-basic/{$t['version']}/files/$path", [], $auth, $tsrc->read($path));
 }
 $chairApp->handle('POST', "/api/admin/packages/table-basic/{$t['version']}/publish", [], $auth, '');
-$listed = $body($chairApp->handle('GET', '/api/products', ['lang' => 'fi'], [], ''));
+$listed = $body($chairApp->handle('GET', '/api/products', ['lang' => 'fi'], [], ''))['products'];
 check($listed === [['id' => 'chair-basic', 'name' => 'Tuoli'], ['id' => 'table-basic', 'name' => 'Pöytä']], 'chair: both products listed in the page language');
 
 $list = $body($chairApp->handle('GET', '/api/admin/price-lists/default', [], $auth, ''));
@@ -88,3 +88,17 @@ $dup = $saved;
 unset($dup['products'], $dup['canEditList']);
 $dup['lines'][] = ['productId' => 'chair-basic', 'code' => 'BASE', 'amount' => 1, 'unit' => 'fixed'];
 check($chairApp->handle('PUT', '/api/admin/price-lists/default', [], $auth, json_encode($dup))->status === 422, 'chair: a code twice in one product is refused');
+
+// Categories: new products land in "Products"; each keeps at least one.
+$cats = $body($chairApp->handle('GET', '/api/admin/categories', [], $auth, ''));
+check(count($cats) === 1 && $cats[0]['id'] === 'products' && $cats[0]['products'] === ['chair-basic', 'table-basic'], 'categories: imports land in Products');
+$saved = $body($chairApp->handle('PUT', '/api/admin/categories', [], $auth, json_encode([
+    ['id' => 'products', 'labels' => ['en' => 'Products', 'fi' => 'Tuotteet']], ['labels' => ['en' => 'Seating', 'fi' => 'Istuimet']], ['labels' => ['en' => 'Tables', 'fi' => 'Pöydät']]])));
+[, $seating, $tables] = array_column($saved, 'id');
+check($chairApp->handle('PUT', '/api/admin/products/chair-basic/categories', [], $auth, json_encode(['categories' => []]))->status === 422, 'categories: a product cannot be in none');
+check($chairApp->handle('PUT', '/api/admin/products/chair-basic/categories', [], $auth, json_encode(['categories' => [$seating]]))->status === 200
+    && $chairApp->handle('PUT', '/api/admin/products/table-basic/categories', [], $auth, json_encode(['categories' => [$tables, 'products']]))->status === 200, 'categories: products moved');
+$r = $chairApp->handle('PUT', '/api/admin/categories', [], $auth, json_encode([['id' => 'products', 'labels' => ['en' => 'Products']], ['id' => $tables, 'labels' => ['en' => 'Tables']]]));
+check($r->status === 422 && str_contains($body($r)['error'], 'chair-basic'), 'categories: removing the chair\'s only category is refused');
+$pub = $body($chairApp->handle('GET', '/api/products', ['lang' => 'fi'], [], ''));
+check(array_column($pub['categories'], 'products', 'name') === ['Tuotteet' => ['table-basic'], 'Istuimet' => ['chair-basic'], 'Pöydät' => ['table-basic']], 'categories: public list in order, in the page language');
