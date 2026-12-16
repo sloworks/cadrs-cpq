@@ -25,9 +25,10 @@ customer accepts it online from the link in the email, or replies to the order h
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `db/updates/` | Statements to run once on a database made before a change to `schema.sql` |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
+| `tools/make-sample-chair.py` | Writes a sample chair package: seat width and height, fabric or leather, colour, armrests |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 | `tools/dev-router.php` | Router for `php -S` in local runs |
-| `tests/` | `run.php` runs `CoreTest.php`, `ApiTest.php` and `UsersTest.php` |
+| `tests/` | `run.php` runs every `*Test.php` (`CoreTest`, `ApiTest`, `UsersTest`, `LanguageTest`, `ChairTest`) |
 
 ## Run locally
 
@@ -51,7 +52,9 @@ commands), then:
    when a new version is uploaded.
 2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order.
-   The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`.
+   The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`; the sample chair
+   needs `BASE`, `SEAT-FABRIC`, `BACK-FABRIC`, `SEAT-LEATHER`, `BACK-LEATHER` (per m²), `LEG-CHAIR`,
+   `FRAME-CHAIR` and `ARMREST`.
 3. **Extras**: delivery, assembly and the like, each priced by the price line with its code, offered
    on all products or one. **Always included** adds it to every quote of that product (screws not
    in the 3D model, say): the configurator shows it ticked with its price and the customer cannot
