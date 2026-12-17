@@ -111,3 +111,9 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
 .admin-page details.fold[open] > summary { margin-bottom: 6px; }
 .admin-page details.fold small { color: #888; }
 .admin-page button.danger { border-color: #a33; color: #a33; }
+
+/* Phones: a taller view, and the viewer's toolbar on one scrolling line so it does not eat the view. */
+@media (max-width: 800px) {
+  .viewer { aspect-ratio: auto; height: min(115vw, 70vh); height: min(115vw, 70dvh); min-height: 320px; }
+  .viewer .cv-toolbar { flex-wrap: nowrap; overflow-x: auto; }
+}
