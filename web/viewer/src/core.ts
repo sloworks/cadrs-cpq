@@ -89,6 +89,8 @@ export interface CoreOptions {
   background?: number;
   /** Every rotate turns without roll (CADrs's "Keep the camera up"). */
   keepUp?: boolean;
+  /** Tone mapping exposure; below 1 darkens the model against a light background. */
+  exposure?: number;
 }
 
 /**
@@ -138,6 +140,7 @@ export class ViewerCore extends EventTarget {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = opts.exposure ?? 1;
     this.renderer.localClippingEnabled = true;
     this.renderer.domElement.classList.add('cv-canvas');
     host.appendChild(this.renderer.domElement);
@@ -146,7 +149,7 @@ export class ViewerCore extends EventTarget {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.background = new THREE.Color(opts.background ?? 0xf4f4f2);
     if (opts.ground) {
-      this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 1 }));
+      this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 1 }));
       this.ground.rotation.x = -Math.PI / 2;
       this.ground.visible = false;
       this.scene.add(this.ground);
@@ -374,9 +377,11 @@ export class ViewerCore extends EventTarget {
       for (const l of p.looks) {
         const m = l.material;
         l.mesh.visible = visible;
+        // Tinting the colour, not only glowing, keeps a selected light part visible on a light background.
         m.color.copy(l.color);
-        m.emissive.copy(selected ? SELECT : hover ? SELECT : BLACK);
-        m.emissiveIntensity = selected ? 0.55 : hover ? 0.22 : 0;
+        if (selected) m.color.lerp(SELECT, 0.8);
+        m.emissive.copy(selected || hover ? SELECT : BLACK);
+        m.emissiveIntensity = selected ? 0.25 : hover ? 0.22 : 0;
         m.opacity = ghost ? 0.1 : l.opacity;
         m.transparent = ghost || l.transparent;
         m.depthWrite = !ghost && !l.transparent;
@@ -759,7 +764,7 @@ function toStandard(src: THREE.Material): THREE.MeshStandardMaterial {
 }
 
 function edgeMaterial(): THREE.LineBasicMaterial {
-  return new THREE.LineBasicMaterial({ color: 0x1d1d1f, transparent: true, opacity: 0.55 });
+  return new THREE.LineBasicMaterial({ color: 0x1d1d1f, transparent: true, opacity: 0.8 });
 }
 
 function dispose(o: THREE.Object3D): void {

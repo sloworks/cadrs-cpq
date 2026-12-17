@@ -51,7 +51,7 @@ final class PriceRepository
     /** The list as the admin page edits it, or null. @return array<string,mixed>|null */
     public function get(string $id): ?array
     {
-        $q = $this->db->prepare('SELECT name, currency FROM price_lists WHERE id = ?');
+        $q = $this->db->prepare('SELECT currency FROM price_lists WHERE id = ?');
         $q->execute([$id]);
         $list = $q->fetch();
         if ($list === false) {
@@ -65,16 +65,45 @@ final class PriceRepository
         $q->execute([$id]);
         $discounts = array_map(fn ($r) => array_filter(['label' => $r['label'], 'labels' => (object) $this->labels($r), 'percent' => $r['percent'] === null ? null : (float) $r['percent'],
             'amount' => $r['amount'] === null ? null : (int) $r['amount'], 'minNet' => (int) $r['min_net']], fn ($v) => $v !== null), $q->fetchAll());
-        return ['id' => $id, 'name' => $list['name'], 'currency' => $list['currency'], 'lines' => $lines, 'discounts' => $discounts];
+        return ['id' => $id, 'currency' => $list['currency'], 'lines' => $lines, 'discounts' => $discounts];
+    }
+
+    /** The list's currency, EUR before the list is saved. */
+    public function currency(string $id): string
+    {
+        $q = $this->db->prepare('SELECT currency FROM price_lists WHERE id = ?');
+        $q->execute([$id]);
+        $c = $q->fetchColumn();
+        return $c === false ? 'EUR' : (string) $c;
+    }
+
+    /** Sets the currency the amounts are in; the amounts stay as they are. */
+    public function setCurrency(string $id, string $currency): void
+    {
+        $currency = strtoupper(trim($currency));
+        if (!preg_match('/^[A-Z]{3}$/', $currency)) {
+            throw new UserError('err.currency');
+        }
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('DELETE FROM price_lists WHERE id = ? AND currency <> ?')->execute([$id, $currency]);
+            $this->db->prepare('INSERT INTO price_lists (id, name, currency, valid_from, valid_to) SELECT ?, ?, ?, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM price_lists WHERE id = ?)')
+                ->execute([$id, '', $currency, $id]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
     }
 
     /**
-     * Replaces a price list with what the admin typed.
-     * @param array{name:string,currency:string,lines:list<array<string,mixed>>,discounts?:list<array<string,mixed>>} $list
+     * Replaces a price list's lines and discounts with what the admin typed; the currency is kept unless given.
+     * @param array{currency?:string,lines:list<array<string,mixed>>,discounts?:list<array<string,mixed>>} $list
      */
     public function save(string $id, array $list, float $defaultVat): void
     {
-        if (!preg_match('/^[A-Z]{3}$/', $list['currency'] ?? '')) {
+        $list['currency'] ??= $this->currency($id);
+        if (!preg_match('/^[A-Z]{3}$/', $list['currency'])) {
             throw new UserError('err.currency');
         }
         $this->db->beginTransaction();
@@ -83,7 +112,7 @@ final class PriceRepository
             $this->db->prepare('DELETE FROM discounts WHERE price_list_id = ?')->execute([$id]);
             $this->db->prepare('DELETE FROM price_lists WHERE id = ?')->execute([$id]);
             $this->db->prepare('INSERT INTO price_lists (id, name, currency, valid_from, valid_to) VALUES (?, ?, ?, NULL, NULL)')
-                ->execute([$id, (string) $list['name'], $list['currency']]);
+                ->execute([$id, '', $list['currency']]);
             $ins = $this->db->prepare('INSERT INTO price_lines (price_list_id, product_id, code, label, labels_json, amount, unit, vat_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             $seen = [];
             foreach ($list['lines'] as $l) {

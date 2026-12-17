@@ -118,6 +118,44 @@ final class PackageService
             throw $e;
         }
 
+        return $this->removeUnused($shas);
+    }
+
+    /**
+     * Removes a product with all its versions, quotes, labels, own price lines and extras, categories and owners,
+     * and the stored files nothing else uses.
+     * @return array{quotes:int,removedFiles:int}
+     */
+    public function deleteProduct(string $product): array
+    {
+        $q = $this->db->prepare('SELECT 1 FROM products WHERE id = ?');
+        $q->execute([$product]);
+        if ($q->fetchColumn() === false) {
+            throw new \OutOfBoundsException("No product $product.");
+        }
+        $q = $this->db->prepare('SELECT sha256 FROM package_files WHERE product_id = ? UNION SELECT image_sha FROM quotes WHERE product_id = ? AND image_sha IS NOT NULL UNION SELECT pdf_sha FROM quotes WHERE product_id = ?');
+        $q->execute([$product, $product, $product]);
+        $shas = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $this->db->beginTransaction();
+        try {
+            $del = $this->db->prepare('DELETE FROM quotes WHERE product_id = ?');
+            $del->execute([$product]);
+            $quotes = $del->rowCount();
+            foreach (['package_files', 'package_versions', 'label_overrides', 'price_lines', 'commercial_options', 'product_categories', 'product_owners'] as $table) {
+                $this->db->prepare("DELETE FROM $table WHERE product_id = ?")->execute([$product]);
+            }
+            $this->db->prepare('DELETE FROM products WHERE id = ?')->execute([$product]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return ['quotes' => $quotes, 'removedFiles' => $this->removeUnused($shas)];
+    }
+
+    /** Deletes the files of $shas that no package file or quote uses any more; returns how many. @param list<string> $shas */
+    private function removeUnused(array $shas): int
+    {
         $removed = 0;
         $used = $this->db->prepare('SELECT 1 FROM package_files WHERE sha256 = ? UNION ALL SELECT 1 FROM quotes WHERE image_sha = ? OR pdf_sha = ?');
         foreach ($shas as $sha) {

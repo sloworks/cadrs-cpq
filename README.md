@@ -49,12 +49,14 @@ commands), then:
    can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
    **Categories** group products on the customer page; each product is in at least one, and a new
    one goes into the first. **Delete** removes a version that is not published and no quote uses, with the files only it
-   used. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
+   used. **Remove product** deletes a product with all its versions and quotes, its labels and its own
+   price lines and extras. Category tabs and a search box keep Products, Prices and Quotes short. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
-2. **Prices**: currency, price lines by code (BASE once per product; BOM rows by `priceCode` or part
+2. **Prices**: price lines by code (BASE once per product; BOM rows by `priceCode` or part
    number; each, per m² or once per product), VAT per line, discounts from a minimum order. Lines are
    under **All products** or under one product, whose own line wins for that product; each product's
-   section offers the codes its BOM uses that have no line yet.
+   section offers the codes its BOM uses and the extras offered on it that have no line yet; **All
+   products** offers the extras offered on every product. The currency is set in **Settings**.
    The sample table needs `BASE`, `TOP-OAK`, `TOP-BIRCH`, `TOP-GLASS`, `LEG` and `FRAME`; the sample chair
    needs `BASE`, `SEAT-FABRIC`, `BACK-FABRIC`, `SEAT-LEATHER`, `BACK-LEATHER` (per m²), `LEG-CHAIR`,
    `FRAME-CHAIR` and `ARMREST`.
@@ -63,8 +65,9 @@ commands), then:
    in the 3D model, say): the configurator shows it ticked with its price and the customer cannot
    untick it; the order handler can still change or remove the line when editing a quote.
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
-   or Finnish), validity, terms (with Finnish terms for Finnish quotes), and whether quotes go to
-   the customer at once or wait for the order handler. The customer's PDF, email and accept page
+   or Finnish), validity, terms (with Finnish terms for Finnish quotes), the currency, and whether quotes go to
+   the customer at once or wait for the order handler (the default). Without an order handler email the
+   seller email gets the order handler's mails. The customer's PDF, email and accept page
    are in the language of the configurator page: Finnish or English.
 5. **Users**: a super admin (the first admin) adds users with a password, deactivates them, sets
    a new password, or makes them super admins. Everyone sees every product; only a product's

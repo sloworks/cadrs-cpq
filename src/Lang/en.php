@@ -116,7 +116,7 @@ return [
     'forbid.settings' => 'Only a super admin can change the settings.',
     'forbid.users' => 'Only a super admin can change users.',
     'forbid.categories' => 'Only a super admin can change the categories.',
-    'forbid.priceList' => 'Only a super admin can change the price list name, currency or discounts.',
+    'forbid.priceList' => 'Only a super admin can change discounts.',
     'forbid.priceCode' => 'Price code {code} also prices products you do not own; ask a super admin to change it.',
     'forbid.extra' => 'Extra {code} is shared or belongs to a product you do not own; ask a super admin to change it.',
 

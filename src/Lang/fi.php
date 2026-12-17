@@ -110,7 +110,7 @@ return [
     'forbid.settings' => 'Vain pääkäyttäjä voi muuttaa asetuksia.',
     'forbid.users' => 'Vain pääkäyttäjä voi muuttaa käyttäjiä.',
     'forbid.categories' => 'Vain pääkäyttäjä voi muuttaa kategorioita.',
-    'forbid.priceList' => 'Vain pääkäyttäjä voi muuttaa hinnaston nimeä, valuuttaa tai alennuksia.',
+    'forbid.priceList' => 'Vain pääkäyttäjä voi muuttaa alennuksia.',
     'forbid.priceCode' => 'Hintakoodi {code} hinnoittelee myös tuotteita, joita et omista; pyydä pääkäyttäjää muuttamaan sitä.',
     'forbid.extra' => 'Lisävalinta {code} on yhteinen tai kuuluu tuotteelle, jota et omista; pyydä pääkäyttäjää muuttamaan sitä.',
 

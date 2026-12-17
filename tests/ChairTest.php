@@ -102,3 +102,18 @@ $r = $chairApp->handle('PUT', '/api/admin/categories', [], $auth, json_encode([[
 check($r->status === 422 && str_contains($body($r)['error'], 'chair-basic'), 'categories: removing the chair\'s only category is refused');
 $pub = $body($chairApp->handle('GET', '/api/products', ['lang' => 'fi'], [], ''));
 check(array_column($pub['categories'], 'products', 'name') === ['Tuotteet' => ['table-basic'], 'Istuimet' => ['chair-basic'], 'Pöydät' => ['table-basic']], 'categories: public list in order, in the page language');
+
+// Removing a product takes its quotes, own price lines and categories with it; the other product keeps its own.
+$chairApp->handle('PUT', '/api/admin/settings', [], $auth, json_encode(['currency' => 'sek']));
+check($body($chairApp->handle('GET', '/api/admin/settings', [], $auth, ''))['currency'] === 'SEK' && $body($chairApp->handle('GET', '/api/admin/price-lists/default', [], $auth, ''))['currency'] === 'SEK', 'settings: currency set for the price list');
+check($chairApp->handle('PUT', '/api/admin/settings', [], $auth, json_encode(['currency' => 'euro']))->status === 422, 'settings: a currency is three letters');
+$r = $chairApp->handle('POST', '/api/products/chair-basic/quotes', [], [], json_encode(['values' => ['seatWidth' => 480, 'seatHeight' => 450, 'upholstery' => 'fabric', 'colour' => 'grey', 'armrests' => false], 'name' => 'A', 'email' => 'a@example.com']));
+check($r->status === 201, 'remove: a chair quote exists');
+$gone = $body($chairApp->handle('POST', '/api/admin/products/chair-basic/delete', [], $auth, ''));
+check(($gone['quotes'] ?? 0) === 1 && $gone['removedFiles'] > 0, 'remove: the chair and its quote are removed');
+$left = fn (string $sql) => (int) $chairDb->query($sql)->fetchColumn();
+check($left("SELECT COUNT(*) FROM quotes WHERE product_id = 'chair-basic'") + $left("SELECT COUNT(*) FROM price_lines WHERE product_id = 'chair-basic'")
+    + $left("SELECT COUNT(*) FROM product_categories WHERE product_id = 'chair-basic'") + $left("SELECT COUNT(*) FROM package_files WHERE product_id = 'chair-basic'") === 0, 'remove: nothing of the chair is left');
+check(array_column($body($chairApp->handle('GET', '/api/admin/products', [], $auth, '')), 'id') === ['table-basic']
+    && $body($chairApp->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => ['length' => 1800, 'width' => 900, 'height' => 740, 'top' => 'oak']])))['ok'], 'remove: the table still works');
+check($chairApp->handle('POST', '/api/admin/products/chair-basic/delete', [], $auth, '')->status === 404, 'remove: a removed product is not found');

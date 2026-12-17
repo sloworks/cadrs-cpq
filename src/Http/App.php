@@ -50,6 +50,7 @@ use Cpq\Infra\UploadError;
  *   POST /api/admin/packages/{id}/{version}/publish
  *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
  *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
+ *   POST /api/admin/products/{id}/delete            the product with its versions and quotes (its owners) -> {deleted, quotes, removedFiles}
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   PUT  /api/admin/products/{id}/categories        {categories: [id]}: at least one
  *   GET  /api/admin/categories                      [{id, label, labels, products}] in order
@@ -57,11 +58,11 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
  *   GET  /api/admin/price-lists/{id}                with canEditList, each line's productId (null: every product) and editable, and products: [{id, name, codes}] their BOMs' price codes
- *   PUT  /api/admin/price-lists/{id}                {name, currency, lines, discounts}; each line has productId or null; each line and discount has labels: {en, fi}; only changed lines are checked against the user
+ *   PUT  /api/admin/price-lists/{id}                {lines, discounts, currency?}; each line has productId or null; each line and discount has labels: {en, fi}; only changed lines are checked against the user
  *   GET  /api/admin/options                         commercial options, each with editable
  *   PUT  /api/admin/options                         [{code, labels: {en, fi}, productId?, always?}]; only changed extras are checked against the user
  *   GET  /api/admin/settings
- *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults (super admin)
+ *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults, currency (super admin)
  *   GET  /api/admin/users                           [{email, super, active, createdAt}]
  *   POST /api/admin/users                           {email, password, super?} (super admin)
  *   PUT  /api/admin/users                           {email, active?, super?, password?} (super admin, not on their own account)
@@ -514,6 +515,14 @@ final class App
                 return Response::error($e->in($this->t), 409);
             }
         }
+        if ($method === 'POST' && preg_match('#^/products/([A-Za-z0-9._-]+)/delete$#', $path, $m)) {
+            $access->product($m[1]);
+            try {
+                return Response::json(['deleted' => $m[1]] + $this->packages->deleteProduct($m[1]));
+            } catch (\OutOfBoundsException) {
+                return $this->error('err.notFound', 404);
+            }
+        }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/labels$#', $path, $m)) {
             $access->product($m[1]);
             $b = $this->jsonBody($body);
@@ -554,7 +563,7 @@ final class App
             return Response::json(array_map(fn ($p) => $p + ['owners' => $owners[$p['id']] ?? [], 'categories' => $this->categories->of($p['id']), 'canEdit' => $access->canEditProduct($p['id'])], $this->packages->products()));
         }
         if ($method === 'GET' && preg_match('#^/price-lists/([A-Za-z0-9_-]+)$#', $path, $m)) {
-            $list = $this->prices->get($m[1]) ?? ['id' => $m[1], 'name' => '', 'currency' => 'EUR', 'lines' => [], 'discounts' => []];
+            $list = $this->prices->get($m[1]) ?? ['id' => $m[1], 'currency' => 'EUR', 'lines' => [], 'discounts' => []];
             $list['lines'] = array_map(fn ($l) => $l + ['editable' => $this->canEditLine($access, $l)], $list['lines']);
             $products = array_map(fn ($p) => ['id' => $p['id'], 'name' => $p['name'], 'codes' => $this->packages->priceCodes($p['id'])], $this->packages->products());
             return Response::json($list + ['canEditList' => $access->super, 'products' => $products]);
@@ -575,12 +584,19 @@ final class App
             return Response::json(array_map(fn ($o) => $o + ['editable' => $access->canEditExtra($o['productId'])], $this->options->all()));
         }
         if ($path === '/settings' && $method === 'GET') {
-            return Response::json($this->settings->all() + ['defaultVatPercent' => (float) ($this->config['defaultVatPercent'] ?? 25.5)]);
+            return Response::json($this->settingsView());
         }
         if ($path === '/settings' && $method === 'PUT') {
             $access->super('forbid.settings');
-            $this->settings->save($this->jsonBody($body));
-            return Response::json($this->settings->all());
+            $b = $this->jsonBody($body);
+            if (isset($b['currency']) && !preg_match('/^[A-Za-z]{3}$/', trim((string) $b['currency']))) {
+                throw new UserError('err.currency');
+            }
+            $this->settings->save($b);
+            if (isset($b['currency'])) {
+                $this->prices->setCurrency($this->priceListId(), (string) $b['currency']);
+            }
+            return Response::json($this->settingsView());
         }
         if ($path === '/users' && $method === 'GET') {
             return Response::json($this->auth->users());
@@ -718,7 +734,7 @@ final class App
         ], $ls), null, 'key');
         $discounts = fn (array $ds) => array_map(fn ($d) => [$this->labelKey($d), isset($d['percent']) ? (float) $d['percent'] : null,
             isset($d['amount']) ? (int) $d['amount'] : null, (int) ($d['minNet'] ?? 0)], $ds);
-        if ($old === null || (string) ($new['name'] ?? '') !== $old['name'] || ($new['currency'] ?? '') !== $old['currency']
+        if ($old === null || (isset($new['currency']) && $new['currency'] !== $old['currency'])
             || $discounts((array) ($new['discounts'] ?? [])) !== $discounts($old['discounts'])) {
             throw new Forbidden('forbid.priceList');
         }
@@ -844,6 +860,17 @@ final class App
     }
 
     /** The price list with its line labels in $lang. @return array{currency:string,pricing:\Cpq\Core\Pricing}|null */
+    /** @return array<string,mixed> the settings with the price list's currency */
+    private function settingsView(): array
+    {
+        return $this->settings->all() + ['currency' => $this->prices->currency($this->priceListId()), 'defaultVatPercent' => (float) ($this->config['defaultVatPercent'] ?? 25.5)];
+    }
+
+    private function priceListId(): string
+    {
+        return (string) ($this->config['priceList'] ?? 'default');
+    }
+
     private function priceList(string $lang, ?string $productId = null): ?array
     {
         return $this->prices->load((string) ($this->config['priceList'] ?? 'default'), (float) ($this->config['defaultVatPercent'] ?? 25.5), $lang, $productId);

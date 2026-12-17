@@ -20,7 +20,8 @@ final class SettingsRepository
         'orderHandlerLanguage' => 'en',
         'quoteValidDays' => '30',
         // "1": the quote goes to the customer at once; "0": the order handler checks it and sends it from the admin.
-        'autoSendQuotes' => '1',
+        // Replaces autoSendQuotes, whose default "1" sent quotes out unchecked.
+        'sendQuotesAtOnce' => '0',
         // Terms on quotes in a language with no terms of its own; quoteTerms<Lang> (quoteTermsFi) per language, see termsKey().
         'quoteTerms' => '',
     ];

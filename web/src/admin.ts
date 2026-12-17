@@ -28,7 +28,7 @@ const admin = <T>(method: string, path: string, body?: unknown) =>
 
 interface Me { signedIn: boolean; email: string | null; super: boolean; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string }
 interface Quote {
-  id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productName: string; quantity: number;
+  id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productId: string; productName: string; quantity: number;
   customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
   validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; canEdit: boolean;
 }
@@ -48,7 +48,7 @@ interface Product { id: string; name: string; published: string | null; owners: 
 type Labels = Record<string, string>;
 interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
 interface Discount { label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
-interface PriceList { id: string; name: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean; products?: { id: string; name: string; codes: string[] }[] }
+interface PriceList { id: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean; products?: { id: string; name: string; codes: string[] }[] }
 interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; editable?: boolean }
 interface User { email: string; super: boolean; active: boolean; createdAt: string }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
@@ -130,7 +130,7 @@ async function route(): Promise<void> {
 }
 
 async function quotesPage(main: HTMLElement): Promise<void> {
-  const quotes = await admin<Quote[]>('GET', '/quotes');
+  const [quotes, categories] = await Promise.all([admin<Quote[]>('GET', '/quotes'), admin<Category[]>('GET', '/categories')]);
   const status = (q: Quote) => q.status === 'accepted' ? t('adm.statusAccepted', { date: q.acceptedAt?.slice(0, 10) ?? '' }) : q.expired ? t('adm.statusExpired')
     : q.status === 'sent' ? t('adm.statusSent', { date: q.validUntil }) : t('adm.statusWaiting');
   const rows = quotes.map((q) => {
@@ -153,9 +153,59 @@ async function quotesPage(main: HTMLElement): Promise<void> {
       el('td', {}, status(q), ...(q.editedAt ? [el('div', { class: 'hint' }, t('adm.edited', { date: q.editedAt.slice(0, 10) }))] : [])),
       actions);
   });
-  main.replaceChildren(el('h1', {}, t('adm.quotes')), quotes.length
-    ? el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.dateUtc', 'adm.quote', 'adm.customer', 'adm.product', 'adm.total', 'adm.status', ''))), el('tbody', {}, ...rows))
-    : el('p', {}, t('adm.noQuotes')));
+  const filter = filterBar(categories, rows.map((tr, i) => {
+    const q = quotes[i];
+    return { el: tr, cats: categoriesOf(categories, q.productId), text: lower(q.id, q.customerName, q.customerEmail, q.productName, q.productId, q.note, status(q)) };
+  }), 'adm.searchQuotes');
+  main.replaceChildren(el('h1', {}, t('adm.quotes')), ...(quotes.length
+    ? [filter.bar, el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.dateUtc', 'adm.quote', 'adm.customer', 'adm.product', 'adm.total', 'adm.status', ''))), el('tbody', {}, ...rows))]
+    : [el('p', {}, t('adm.noQuotes'))]));
+  filter.apply();
+}
+
+/** What the category tabs and search box of a list page hide or show; kept across pages. */
+const view = { category: '', search: '' };
+/** A sections or rows the filter shows or hides: its categories and its searchable text. */
+interface Filterable { el: HTMLElement; cats: string[]; text: string }
+
+/**
+ * Category tabs and a search box over `items`, as on the customer page: the shown items are those in the
+ * picked category whose text has every typed word. Call `apply` once the items are in place.
+ */
+function filterBar(categories: Category[], items: Filterable[], placeholder: Key): { bar: HTMLElement; apply: () => void } {
+  if (!categories.some((c) => c.id === view.category)) view.category = '';
+  const search = input({ type: 'search', placeholder: t(placeholder), value: view.search, 'aria-label': t('adm.search') });
+  const tabs = el('div', { class: 'categories', role: 'tablist' });
+  const count = el('span', { class: 'hint' });
+  const apply = () => {
+    const words = view.search.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const it of items) {
+      const ok = (view.category === '' || it.cats.includes(view.category)) && words.every((w) => it.text.includes(w));
+      it.el.hidden = !ok;
+      if (ok) shown++;
+    }
+    count.textContent = t('adm.shown', { shown, count: items.length });
+  };
+  const render = () => tabs.replaceChildren(...[{ id: '', label: t('adm.allCategories') }, ...categories].map((c) => {
+    const b = el('button', { type: 'button', role: 'tab', class: c.id === view.category ? 'on' : '', 'aria-selected': String(c.id === view.category) }, c.label);
+    b.addEventListener('click', () => { view.category = c.id; render(); apply(); });
+    return b;
+  }));
+  search.addEventListener('input', () => { view.search = search.value; apply(); });
+  render();
+  return { bar: el('div', { class: 'filter-bar' }, ...(categories.length > 1 ? [tabs] : []), el('div', { class: 'filter-row' }, search, ' ', count)), apply };
+}
+const lower = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' ').toLowerCase();
+/** Ids of the categories a product is in. */
+const categoriesOf = (categories: Category[], productId: string) => categories.filter((c) => c.products.includes(productId)).map((c) => c.id);
+/** Sections the admin opened, so a reload after a save keeps them open. */
+const opened = new Set<string>();
+function remembered(key: string, summary: HTMLElement, ...body: (Node | string)[]): HTMLDetailsElement {
+  const d = el('details', { class: 'fold' }, summary, ...body) as HTMLDetailsElement;
+  d.open = opened.has(key);
+  d.addEventListener('toggle', () => { if (d.open) opened.add(key); else opened.delete(key); });
+  return d;
 }
 
 /** Table header cells; '' is an empty one. */
@@ -459,9 +509,21 @@ async function productsPage(main: HTMLElement): Promise<void> {
     editLabels.addEventListener('click', () => labelsEditor(labels, p.id).catch((e) => flash(labels, (e as Error).message)));
     const editOwners = el('button', { type: 'button' }, t('adm.editOwners'));
     editOwners.addEventListener('click', () => ownersEditor(labels, p, users, () => productsPage(main)));
-    return el('div', { class: 'product' },
-      el('h2', {}, `${p.name} `, el('small', {}, p.id), ' ', p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ',
-        editLabels, ' ', p.canEdit ? editOwners : ''),
+    const quotes = p.versions.reduce((n, v) => n + v.quotes, 0);
+    const remove = el('button', { type: 'button', class: 'danger' }, t('adm.removeProduct'));
+    remove.addEventListener('click', async () => {
+      if (!confirm(t('adm.confirmRemoveProduct', { product: p.name, quotes }))) return;
+      try {
+        const r = await admin<{ quotes: number; removedFiles: number }>('POST', `/products/${encodeURIComponent(p.id)}/delete`);
+        await productsPage(main);
+        flash(main, t('adm.productRemoved', { product: p.name, quotes: r.quotes, count: r.removedFiles }), true);
+      } catch (e) { flash(main, (e as Error).message); }
+    });
+    const catNames = categories.filter((c) => p.categories.includes(c.id)).map((c) => c.label).join(', ');
+    return remembered(`product:${p.id}`, el('summary', {}, el('strong', {}, p.name), ' ', el('small', {}, p.id), ' ',
+      el('span', { class: 'hint' }, `${p.published ? t('adm.published') : t('adm.notPublished')} · ${catNames}`)),
+      el('p', {}, p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ',
+        editLabels, ' ', p.canEdit ? editOwners : '', ' ', p.canEdit ? remove : ''),
       el('p', { class: 'hint' }, t('adm.ownersLine', { owners: p.owners.join(', ') || t('adm.noOwners') }) + (p.canEdit ? '' : ` ${t('adm.cannotChangeProduct')}`)),
       el('p', {}, productCategories(p, categories)),
       labels,
@@ -496,6 +558,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
             el('td', { class: 'n' }, String(v.files)), el('td', { class: 'n' }, `${(v.bytes / 1e6).toFixed(1)} MB`), el('td', {}, v.status === 'ready' ? t('adm.ready') : t('adm.uploading')), action);
         }))));
   });
+  const filter = filterBar(categories, list.map((d, i) => ({ el: d, cats: products[i].categories, text: lower(products[i].name, products[i].id) })), 'adm.searchProducts');
   main.replaceChildren(el('h1', {}, t('adm.products')),
     el('fieldset', { class: 'upload' }, el('legend', {}, t('adm.uploadLegend')),
       el('label', {}, `${t('adm.packageFile')} `, zip), el('label', {}, `${t('adm.packageFolder')} `, folder),
@@ -503,7 +566,8 @@ async function productsPage(main: HTMLElement): Promise<void> {
       ...(owners.childElementCount ? [el('div', {}, `${t('adm.alsoOwnedBy')} `, owners)] : []), progress,
       el('p', { class: 'hint' }, `${t('adm.resumeHint')} ${t('adm.newVersionOwner')}`)),
     categoriesEditor(categories, () => productsPage(main)),
-    ...(list.length ? list : [el('p', {}, t('adm.noProducts'))]));
+    ...(list.length ? [filter.bar, ...list] : [el('p', {}, t('adm.noProducts'))]));
+  filter.apply();
 }
 
 /** One label input per language the CPQ writes in; a label saved before languages shows in the default language. */
@@ -518,12 +582,11 @@ const readLabels = (tr: HTMLTableRowElement): Labels =>
 const field = (tr: HTMLTableRowElement, cls: string) => tr.querySelector<HTMLInputElement>(`input.${cls}`)!.value.trim();
 
 async function pricesPage(main: HTMLElement): Promise<void> {
-  const list = await admin<PriceList>('GET', `/price-lists/${me.priceListId}`);
-  const settings = await admin<Settings>('GET', '/settings');
-  const name = input({ value: list.name || t('adm.defaultList') });
-  const currency = input({ value: list.currency, maxlength: '3', size: '4', pattern: '[A-Za-z]{3}', required: true });
+  const [list, settings, extras, categories] = await Promise.all([admin<PriceList>('GET', `/price-lists/${me.priceListId}`), admin<Settings>('GET', '/settings'),
+    admin<Extra[]>('GET', '/options'), admin<Category[]>('GET', '/categories')]);
   const discBody = el('tbody');
-  const cur = () => currency.value.toUpperCase();
+  const cur = () => list.currency;
+  const extraCodes = new Set(extras.map((x) => x.code));
 
   const lineRow = (body: HTMLTableSectionElement, l: Partial<PriceLine> = {}) => {
     const units: [string, Key][] = [['each', 'adm.unitEach'], ['m2', 'adm.unitM2'], ['fixed', 'adm.unitOnceProduct']];
@@ -550,23 +613,30 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     if (l.productId && !products.some((p) => p.id === l.productId)) products.push({ id: l.productId, name: l.productId, codes: [] });
   }
   const bodies: [string | null, HTMLTableSectionElement][] = [];
+  const filterables: Filterable[] = [];
   const section = (productId: string | null, title: string, hint: string, codes: string[]) => {
     const body = el('tbody');
     body.dataset.product = productId ?? '';
     bodies.push([productId, body]);
     list.lines.filter((l) => (l.productId ?? null) === productId).forEach((l) => lineRow(body, l));
     const chips = el('p', { class: 'product-codes-row' });
-    const wanted = productId ? ['BASE', ...[...codes].sort()] : [];
+    // Extras offered on this product (or, in the shared section, on every product) are priced here too.
+    const ownExtras = extras.filter((x) => (x.productId ?? null) === productId).map((x) => x.code).sort();
+    const wanted = [...new Set([...(productId ? ['BASE', ...[...codes].sort()] : []), ...ownExtras])];
+    const summary = el('summary', {});
     const renderChips = () => {
-      const have = new Set([...body.rows].map((tr) => field(tr, 'code')));
+      // A product's code is also priced by a line under All products.
+      const have = new Set([...(productId ? [...bodies[0][1].rows] : []), ...body.rows].map((tr) => field(tr, 'code')));
       const missing = wanted.filter((c) => !have.has(c));
+      summary.replaceChildren(el('strong', {}, title), ' ', el('span', { class: 'hint' }, t('adm.linesCount', { count: body.rows.length })),
+        ...(missing.length ? [' ', el('span', { class: 'error' }, t('adm.missingCount', { count: missing.length }))] : []));
       if (!wanted.length) { chips.replaceChildren(); return; }
-      const add = (c: string) => lineRow(body, { code: c, unit: c === 'BASE' ? 'fixed' : 'each' });
+      const add = (c: string) => lineRow(body, { code: c, unit: c === 'BASE' || extraCodes.has(c) ? 'fixed' : 'each' });
       const all = el('button', { type: 'button', class: 'link' }, t('adm.addMissingCodes', { count: missing.length }));
       all.addEventListener('click', () => { missing.forEach(add); renderChips(); });
       chips.replaceChildren(el('span', { class: 'hint' }, `${t('adm.codesInBom')} `), ...wanted.map((c) => {
         if (have.has(c)) return el('span', { class: 'chip priced' }, `✓ ${c}`);
-        const b = el('button', { type: 'button', class: 'chip' }, `+ ${c}`);
+        const b = el('button', { type: 'button', class: 'chip' }, `+ ${c}`, ...(extraCodes.has(c) ? [el('small', {}, ` (${t('adm.extraChip')})`)] : []));
         b.addEventListener('click', () => { add(c); renderChips(); });
         return b;
       }), ...(missing.length > 1 ? [all] : []));
@@ -576,14 +646,18 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     renderChips();
     const addLine = el('button', { type: 'button' }, t('adm.addPriceLine'));
     addLine.addEventListener('click', () => { lineRow(body); renderChips(); });
-    return el('section', { class: 'price-section' },
-      el('h2', {}, title), el('p', { class: 'hint' }, hint), chips,
+    const box = remembered(`prices:${productId ?? ''}`, summary, el('p', { class: 'hint' }, hint), chips,
       el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.label'), ...heads('adm.unit', 'adm.amount', 'adm.vatPercent', ''))), body), addLine);
+    box.classList.add('price-section');
+    if (productId) {
+      const p = products.find((x) => x.id === productId);
+      filterables.push({ el: box, cats: categoriesOf(categories, productId), text: lower(p?.name, productId, ...wanted, ...list.lines.filter((l) => l.productId === productId).map((l) => l.code)) });
+    }
+    return box;
   };
-  const sections = [
-    section(null, t('adm.allProducts'), t('adm.allProductsHint'), []),
-    ...products.map((p) => section(p.id, p.name, t('adm.productLinesHint'), p.codes)),
-  ];
+  const shared = section(null, t('adm.allProducts'), t('adm.allProductsHint'), []);
+  const sections = products.map((p) => section(p.id, p.name, t('adm.productLinesHint'), p.codes));
+  const filter = filterBar(categories, filterables, 'adm.searchPrices');
 
   const discRow = (d: Partial<Discount> = {}) => {
     const kind = el('select', {}, el('option', { value: 'percent' }, '%'), el('option', { value: 'amount' }, t('adm.amountKind'))) as HTMLSelectElement;
@@ -602,7 +676,10 @@ async function pricesPage(main: HTMLElement): Promise<void> {
   const form = el('form', {},
     el('h1', {}, t('adm.prices')),
     el('p', { class: 'hint' }, t('adm.pricesHint')),
-    el('label', {}, `${t('adm.name')} `, name), ' ', el('label', {}, `${t('adm.currency')} `, currency),
+    el('p', {}, el('strong', {}, t('adm.amountsIn', { currency: list.currency }))),
+    shared,
+    el('h2', {}, t('adm.products')),
+    filter.bar,
     ...sections,
     el('h2', {}, t('adm.discounts')),
     el('p', { class: 'hint' }, t('adm.discountsHint')),
@@ -610,7 +687,7 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     ...(listLocked ? [el('p', { class: 'hint' }, t('adm.pricesLockedHint'))] : []),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.savePrices'))));
   if (listLocked) {
-    [name, currency, addDisc].forEach((f) => { f.disabled = true; });
+    addDisc.disabled = true;
     readOnly(discBody);
   }
   form.addEventListener('submit', async (ev) => {
@@ -626,12 +703,13 @@ async function pricesPage(main: HTMLElement): Promise<void> {
         const kind = tr.querySelector('select')!.value;
         return { labels: readLabels(tr), minNet: minor(field(tr, 'min') || '0', c), ...(kind === 'amount' ? { amount: minor(value, c) } : { percent: Number(value.replace(',', '.')) }) };
       });
-      await admin('PUT', `/price-lists/${me.priceListId}`, { name: name.value, currency: c, lines, discounts });
+      await admin('PUT', `/price-lists/${me.priceListId}`, { lines, discounts });
       await pricesPage(main);
       flash(main, t('adm.pricesSaved'), true);
     } catch (e) { flash(form, (e as Error).message); }
   });
   main.replaceChildren(form);
+  filter.apply();
 }
 
 function removeCell(): HTMLElement {
@@ -692,7 +770,7 @@ async function settingsPage(main: HTMLElement): Promise<void> {
   const s = await admin<Settings>('GET', '/settings');
   const field = (key: string, label: string, attrs: Attrs = {}) => el('label', {}, label, input({ name: key, value: s[key] ?? '', ...attrs }));
   const area = (key: string, label: string) => { const box = el('textarea', { name: key, rows: '3' }) as HTMLTextAreaElement; box.value = s[key] ?? ''; return el('label', {}, label, box); };
-  const auto = input({ type: 'checkbox', name: 'autoSendQuotes', checked: s.autoSendQuotes === '1' });
+  const auto = input({ type: 'checkbox', name: 'sendQuotesAtOnce', checked: s.sendQuotesAtOnce === '1' });
   const select = (key: string, choices: [string, string][], value: string | undefined) => {
     const box = el('select', { name: key }) as HTMLSelectElement;
     box.append(...choices.map(([v, label]) => el('option', { value: v }, label)));
@@ -713,6 +791,9 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     el('label', { class: 'check' }, auto, ` ${t('adm.autoSend')}`),
     area('quoteTerms', t('adm.terms')),
     ...me.languages.filter((l) => l !== 'en').map((l) => area(termsKey(l), t('adm.termsIn', { language: languageName(l) }))),
+    el('h2', {}, t('adm.pricesHeading')),
+    field('currency', t('adm.currency'), { maxlength: '3', size: '4', pattern: '[A-Za-z]{3}', required: true }),
+    el('p', { class: 'hint' }, t('adm.currencyHint')),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveSettings'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();

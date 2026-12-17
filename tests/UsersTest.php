@@ -125,7 +125,7 @@ check($app->handle('PUT', '/api/admin/options', [], $anna, json_encode($moved))-
 check($app->handle('PUT', '/api/admin/options', [], $anna, json_encode(array_slice($mine, 1)))->status === 403, 'nor remove a shared one');
 
 // Quotes: all see them, the product's owners change them.
-$app->handle('PUT', '/api/admin/settings', [], $boss, json_encode(['orderHandlerEmail' => 'orders@shop.test', 'autoSendQuotes' => false]));
+$app->handle('PUT', '/api/admin/settings', [], $boss, json_encode(['orderHandlerEmail' => 'orders@shop.test', 'sendQuotesAtOnce' => false]));
 $q = $json($app->handle('POST', '/api/products/table-two/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'name' => 'C', 'email' => 'c@example.com'])));
 $listed = array_column($json($app->handle('GET', '/api/admin/quotes', [], $anna, '')), 'canEdit', 'id');
 check(isset($q['id']) && $listed[$q['id']] === false, 'a user sees a quote of another owner\'s product, not editable');

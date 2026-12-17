@@ -190,6 +190,8 @@ function control(input: Input, values: Values, changed: () => void): HTMLElement
 
 start().catch((e) => { root.textContent = t('cfg.startFailed', { error: (e as Error).message }); });
 
+const productQuery = (product: string, category: string) => String(new URLSearchParams({ ...Object.fromEntries(params), product, category }));
+
 /** Category tabs and the chosen category's products; picking a product reloads the page on it. */
 function catalogNav(catalog: Catalog, current: string): HTMLElement | string {
   if (catalog.products.length < 2 && catalog.categories.length < 2) return '';
@@ -202,11 +204,15 @@ function catalogNav(catalog: Catalog, current: string): HTMLElement | string {
   const render = () => {
     tabs.replaceChildren(...catalog.categories.map((c) => {
       const b = el('button', { type: 'button', role: 'tab', class: c === open ? 'on' : '', 'aria-selected': String(c === open) }, c.name);
-      b.addEventListener('click', () => { open = c; render(); });
+      b.addEventListener('click', () => {
+        // A category of one product opens it at once.
+        if (c.products.length === 1 && c.products[0] !== current) location.search = productQuery(c.products[0], c.id);
+        else { open = c; render(); }
+      });
       return b;
     }));
-    items.replaceChildren(...(open?.products ?? []).map((id) => {
-      const a = el('a', { href: `?${new URLSearchParams({ ...Object.fromEntries(params), product: id, category: open!.id })}`, class: id === current ? 'on' : '' }, names.get(id) ?? id);
+    items.replaceChildren(...(open && open.products.length > 1 ? open.products : []).map((id) => {
+      const a = el('a', { href: `?${productQuery(id, open!.id)}`, class: id === current ? 'on' : '' }, names.get(id) ?? id);
       if (id === current) a.setAttribute('aria-current', 'page');
       return a;
     }));

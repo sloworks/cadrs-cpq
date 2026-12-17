@@ -99,3 +99,15 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
 .admin-page tr.inactive td { color: #999; }
 .admin-page :disabled { opacity: .55; cursor: default; }
 .viewer .cv-toolbar { padding: 4px 6px; }
+
+/* Admin lists: category tabs, search and folded sections */
+.admin-page .filter-bar { margin: 12px 0; display: grid; gap: 8px; }
+.admin-page .filter-bar .categories { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid #ddd; }
+.admin-page .filter-bar .categories button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 12px; color: #555; }
+.admin-page .filter-bar .categories button.on { color: #111; border-bottom-color: #111; font-weight: 600; }
+.admin-page .filter-row input[type=search] { width: min(100%, 360px); }
+.admin-page details.fold { border: 1px solid #e2e2de; border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.admin-page details.fold > summary { cursor: pointer; padding: 2px 0; }
+.admin-page details.fold[open] > summary { margin-bottom: 6px; }
+.admin-page details.fold small { color: #888; }
+.admin-page button.danger { border-color: #a33; color: #a33; }

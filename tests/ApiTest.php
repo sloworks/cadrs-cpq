@@ -123,8 +123,8 @@ check($gz->headers['Content-Encoding'] === 'gzip' && $gz->headers['Content-Type'
     && gzdecode((string) file_get_contents($gz->file)) === file_get_contents($file->file), 'GLB served gzipped when asked');
 
 $r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 2, 'name' => 'Test', 'email' => 'test@example.com']));
-check($r->status === 201 && $json($r)['price']['net'] === 120800 && $json($r)['status'] === 'sent', 'quote stored with server price');
-check(count($mailer->sent) === 1 && $mailer->sent[0]->to === 'test@example.com', 'without an order handler email only the customer is mailed');
+check($r->status === 201 && $json($r)['price']['net'] === 120800 && $json($r)['status'] === 'requested', 'quote stored with server price, held for the order handler by default');
+check(count($mailer->sent) === 0, 'a held quote does not reach the customer');
 check($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => [], 'name' => 'X', 'email' => 'nope']))->status === 422, 'quote needs a valid email');
 
 // Admin sign-in
@@ -185,7 +185,7 @@ check($r['extras'] === ['SCREWS'] && count($screws) === 1 && $screws[0]['net'] =
 $mailer->sent = [];
 $r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'quantity' => 1, 'extras' => [], 'name' => 'A', 'email' => 'a@example.com']));
 $sq = $json($r);
-preg_match_all('#stream\n(.*?)\nendstream#s', $mailer->sent[0]->attachments[0]['data'] ?? '', $streams);
+preg_match_all('#stream\n(.*?)\nendstream#s', $app->handle('GET', "/api/admin/quotes/{$sq['id']}/pdf", [], $admin, '')->body, $streams);
 $pdfText = implode('', array_map(fn ($d) => (string) @gzuncompress($d), $streams[1]));
 check($r->status === 201 && in_array('SCREWS', array_column($sq['price']['lines'], 'code'), true) && str_contains($pdfText, 'Screw set'), 'the quote and its PDF carry the always-included extra');
 $db->prepare('DELETE FROM quotes WHERE id = ?')->execute([$sq['id']]);
@@ -193,7 +193,7 @@ $app->handle('PUT', '/api/admin/options', [], $write, json_encode([['code' => 'D
 
 // Quote with picture, PDF and emails
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
-$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.']));
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.', 'sendQuotesAtOnce' => true]));
 $img = imagecreatetruecolor(64, 48);
 imagefill($img, 0, 0, imagecolorallocate($img, 200, 180, 150));
 ob_start();
@@ -224,7 +224,7 @@ check($a['status'] === 'accepted' && count($mailer->sent) === 1 && str_starts_wi
 check($json($app->handle('POST', "/api/quotes/{$q['id']}/accept", [], [], json_encode(['t' => $t])))['status'] === 'accepted' && count($mailer->sent) === 1, 'accepting twice changes nothing');
 
 // Order handler checks first; mail failures
-$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['autoSendQuotes' => false]));
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sendQuotesAtOnce' => false]));
 $mailer->sent = [];
 $q2 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => [], 'name' => 'B', 'email' => 'b@example.com'])));
 check($q2['status'] === 'requested' && count($mailer->sent) === 1 && $mailer->sent[0]->to === 'orders@shop.test', 'held for the order handler');
@@ -241,7 +241,7 @@ preg_match('#t=(\w+)#', end($mailer->sent)->text, $lm2);
 check($app->handle('POST', "/api/quotes/{$q2['id']}/accept", [], [], json_encode(['t' => $lm2[1]]))->status === 422, 'an expired quote cannot be accepted');
 
 // Order handler edits a quote before it goes out
-$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['autoSendQuotes' => true]));
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sendQuotesAtOnce' => true]));
 $mailer->sent = [];
 $q3 = $json($app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'name' => 'C', 'email' => 'c@exmaple.com',
     'image' => 'data:image/jpeg;base64,' . base64_encode($jpeg)])));

@@ -59,6 +59,7 @@ export interface AppOptions {
   platform?: Platform;
   lang?: string;
   ground?: boolean;
+  exposure?: number;
   /** Every rotate turns without roll (CADrs's "Keep the camera up"). */
   keepUp?: boolean;
   drawings?: { kind(path: string): string | null; create(onClose: () => void): DrawingViewer };
@@ -118,7 +119,7 @@ export class ViewerApp {
     this.el.append(this.toolbar, h('div', 'cv-body', this.side, middle, this.right));
     host.append(this.el);
 
-    this.core = new ViewerCore(this.stage, { ground: opts.ground, keepUp: opts.keepUp });
+    this.core = new ViewerCore(this.stage, { ground: opts.ground, keepUp: opts.keepUp, exposure: opts.exposure });
     this.stage.append(this.busy);
     this.measure = new Measure(this.core, () => this.renderMeasure());
     this.configSelect = h('select', 'cv-config') as HTMLSelectElement;

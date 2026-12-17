@@ -57,7 +57,7 @@ final class QuoteService
             ]);
 
         // Unpriced items need the order handler before the customer sees a total.
-        $autoSend = $s['autoSendQuotes'] === '1' && ($q['price']['missing'] ?? []) === [];
+        $autoSend = $s['sendQuotesAtOnce'] === '1' && ($q['price']['missing'] ?? []) === [];
         $status = 'requested';
         if ($autoSend) {
             try {
@@ -214,7 +214,7 @@ final class QuoteService
     }
 
     /** @return list<array<string,mixed>> newest first */
-    public function list(int $limit = 200): array
+    public function list(int $limit = 1000): array
     {
         $q = $this->db->prepare('SELECT * FROM quotes ORDER BY created_at DESC, id LIMIT ' . max(1, min(1000, $limit)));
         $q->execute();
@@ -234,14 +234,15 @@ final class QuoteService
     private function notifyHandler(array $row, string $what, string $subjectTag = 'handlerNew'): void
     {
         $s = $this->settings->all();
-        if ($s['orderHandlerEmail'] === '') {
+        $to = $s['orderHandlerEmail'] !== '' ? $s['orderHandlerEmail'] : $s['sellerEmail'];
+        if ($to === '') {
             return;
         }
         $price = json_decode($row['price_json'], true, 64, JSON_THROW_ON_ERROR);
         $h = $this->handlerText();
         try {
             $this->mailer->send(new Mail(
-                $s['orderHandlerEmail'],
+                $to,
                 $h->t('handlerSubject', ['tag' => $h->t($subjectTag), 'id' => $row['id'], 'quantity' => $row['quantity'], 'product' => $row['product_name'], 'customer' => $row['customer_name']]),
                 $h->t('handlerBody', [
                     'what' => $what, 'id' => $row['id'], 'language' => $h->t('lang.' . I18n::supported((string) $row['language'])),
