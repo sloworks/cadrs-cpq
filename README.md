@@ -48,12 +48,12 @@ commands), then:
 1. **Products**: pick the `samples/table-basic` folder (or a `.cadrs-product` file). Large packages
    can also go up with `php tools/upload-package.php <file or folder> <base url> <admin token> --publish`.
    **Categories** group products on the customer page; each product is in at least one, and a new
-   one goes into the first. **Delete** removes a version that is not published and no quote uses, with the files only it
-   used. **Remove product** deletes a product with all its versions and quotes, its labels and its own
+   one goes into the first. **Use this version** picks the version customers get, and **Delete** removes one that is not in use and no quote uses, with the files only it
+   used. **Unpublish** hides a product from customers and keeps everything; **Publish** brings it back. **Remove product** deletes a product with all its versions and quotes, its labels and its own
    price lines and extras. Category tabs and a search box keep Products, Prices and Quotes short. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
 2. **Prices**: price lines by code (BASE once per product; BOM rows by `priceCode` or part
-   number; each, per m² or once per product), VAT per line, discounts from a minimum order. Lines are
+   number; each, per m² or once per product), VAT per line, discounts for all products, a category or one product, from a minimum order (each shown by its label to the customer). Lines are
    under **All products** or under one product, whose own line wins for that product; each product's
    section offers the codes its BOM uses and the extras offered on it that have no line yet; **All
    products** offers the extras offered on every product. The currency is set in **Settings**.
@@ -64,6 +64,7 @@ commands), then:
    on all products or one. **Always included** adds it to every quote of that product (screws not
    in the 3D model, say): the configurator shows it ticked with its price and the customer cannot
    untick it; the order handler can still change or remove the line when editing a quote.
+   **Hidden** keeps an extra in the list but customers neither see it nor get it in quotes.
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), the currency, and whether quotes go to
    the customer at once or wait for the order handler (the default). Without an order handler email the
