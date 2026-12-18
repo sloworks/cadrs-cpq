@@ -28,7 +28,7 @@ export interface ProductConfig {
   /** Commercial options (delivery, assembly); amount in minor units per product; `always` ones are in every quote. */
   options: { code: string; label: string; amount: number; always: boolean }[];
 }
-export interface BomRow { partNumber: string; description?: string; quantity?: number; material?: string; areaM2?: number }
+export interface BomRow { partNumber?: string | null; name?: string; description?: string; quantity?: number; material?: string; areaM2?: number }
 export interface Price {
   currency: string; net: number; discount: number; vat: number; gross: number; missing: string[];
   lines: { code: string; label: string; net: number }[];
@@ -37,7 +37,7 @@ export interface Price {
 }
 export interface CheckResult {
   ok: boolean; key: string; messages: string[]; values: Record<string, unknown>;
-  bom?: { partNumber: string; description: string; bom: BomRow[] } | null;
+  bom?: { partNumber: string | null; description: string | null; bom: BomRow[] } | null;
   modelUrl?: string | null; price?: Price; extras?: string[];
   /** The exploded view's steps for this model, empty without one. */
   explode?: ExplodeStep[];
