@@ -31,8 +31,8 @@ use Cpq\Infra\UploadError;
  *
  * Public:
  *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only (a version in use, not unpublished)
- *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
- *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
+ *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version; room: starting colours, or null when the room is off
+ *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview, explode, floor
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
  *   POST /api/products/{id}/quotes                  {values, quantity, extras?, name, email, note?, language, image?} -> stored quote
  *   GET  /api/quotes/{id}?t=<secret>                the customer's quote, from the link in their email
@@ -256,6 +256,7 @@ final class App
             'currency' => $this->priceList($lang)['currency'] ?? null,
             'options' => $this->offeredOptions($m->id(), $lang),
             'languages' => I18n::LANGUAGES,
+            'room' => $this->settings->room(),
         ];
     }
 
@@ -325,6 +326,7 @@ final class App
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
         $result['explode'] = $m->explode($result['key'], $raw['explode'] ?? null);
+        $result['floor'] = $m->floor($result['key'], $raw['floor'] ?? null);
         $pl = $this->priceList($lang, $m->id());
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));

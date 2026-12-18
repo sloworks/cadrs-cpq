@@ -194,6 +194,13 @@ $db->prepare('DELETE FROM quotes WHERE id = ?')->execute([$sq['id']]);
 $app->handle('PUT', '/api/admin/options', [], $write, json_encode([['code' => 'DELIVERY', 'label' => 'Delivery to your door'], ['code' => 'ASSEMBLY', 'label' => 'Assembly', 'productId' => 'other']]));
 
 // Quote with picture, PDF and emails
+// Room (docs/room.md)
+check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['room'] === null, 'the room is off by default');
+check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomFloorColor' => 'red']))->status === 422, 'room colours are #rrggbb');
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomEnabled' => true, 'roomWallColor' => '#ffffff']));
+check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['room'] === ['floorColor' => '#d9d3c7', 'wallColor' => '#ffffff'], 'the room on, with its colours');
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomEnabled' => false]));
+
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.', 'sendQuotesAtOnce' => true]));
 $img = imagecreatetruecolor(64, 48);

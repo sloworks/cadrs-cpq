@@ -1,0 +1,153 @@
+# Room mode
+
+The customer can put products in an empty room on the product page: a floor of
+3 × 5 m up to 10 × 20 m in 1 m steps and two walls 3 m high, each product configured on its own,
+moved on the floor and turned about the vertical. The price and the quote add up every product in
+the room. **Settings › Room** turns it on (`roomEnabled`, off by default); when off, or until the
+customer presses **Room**, the page is the single-product page it was.
+
+Decided by Markku (2026-12-18): floor and walls have colours now, textures and wall openings later;
+products may not overlap or cross a wall, judged by each product's footprint box; the layout is saved
+with the quote and opens again from its link; each product names its floor plane in the package,
+since models are not all built facing the same way. Rooms that are not rectangles (an L, for
+example) will come, so a room is a floor outline and walls on some of its edges, and the rectangle
+is the first shape that makes one.
+
+## Phases
+
+| Phase | What the customer gets | State |
+| --- | --- | --- |
+| 1 | Room on/off in Settings; floor size and colours; the configured product stands in the room and is dragged and turned; it cannot leave the floor | built (this page's PR) |
+| 2 | Several products: add from the catalogue, select one to configure it in the panel, copy, remove; overlap refused; one price for the room | |
+| 3 | Room quote: every product as its own block of lines, one total, the room picture; layout saved with the quote and opened from its link | |
+| 4 | Snapping to walls and to other products, saved layouts by link without a quote, textures, wall openings | |
+
+## Coordinates
+
+Metres and degrees, `y` up, the floor at `y` = 0, positions on the floor as `[x, z]`. The
+rectangle puts its origin in the corner where its two walls meet, `x` along the back wall (the
+room's width) and `z` along the left wall (its length). A product's place is
+the centre of its footprint box on the floor, and `rotation` turns it about `y`, counter-clockwise
+seen from above, 0 as it comes from the package's floor frame.
+
+## Layout JSON
+
+What the page keeps and, from phase 3, sends with a room quote:
+
+```json
+{
+  "format": "cpq-room", "version": 1,
+  "room": {
+    "shape": { "kind": "rectangle", "width": 5, "length": 8 },
+    "outline": [[0, 0], [5, 0], [5, 8], [0, 8]],
+    "walls": [{ "from": 3, "to": 0, "height": 3 }, { "from": 0, "to": 1, "height": 3 }],
+    "floorColor": "#d9d3c7", "wallColor": "#efede8"
+  },
+  "items": [
+    { "id": "i1", "product": "table-basic", "version": "3f2a9c…", "values": { "a1…": "r1…" },
+      "quantity": 1, "extras": ["DELIVERY"], "x": 2.4, "z": 3.1, "rotation": 90 }
+  ]
+}
+```
+
+- `outline` is the floor: a simple polygon (no edge crosses another), its corners in order. It is
+  what the room is; everything else reads it, nothing assumes four corners.
+- `walls` stand on edges of the outline, each from corner `from` to the next corner `to`, with its
+  own `height`; an edge without a wall is open. Openings (doors, windows) will go on a wall later.
+- `shape` is how the customer made the room and what the room's controls edit: `rectangle` with
+  `width` 3-10 and `length` 5-20, whole metres, walls 3 m on the back (`z` = 0) and left (`x` = 0)
+  edges. A later shape (an L) is another `kind` with its own measures that writes `outline` and
+  `walls` the same way; the server and the collision check need only `outline` and `walls`.
+- An item is one configuration exactly as the single-product page sends it (`values`, `quantity`,
+  `extras`), plus its place. `version` pins the package, as a quote does, so a layout opened later
+  shows what was quoted; the server checks each item again as it checks a single product.
+- Phase 1 keeps the layout in the page only (one item).
+
+## Quote storage (phase 3)
+
+A room quote is one row of `quotes` with the room beside it:
+
+- `quotes.room_json` (TEXT NULL): the layout above. NULL for a single-product quote, which stays as
+  it is today.
+- `quote_items` (quote_id, position, product_id, version, combination_key, values_json,
+  extras_json, quantity, product_name, part_number, options_json, price_json): one row per item.
+  The quote's own product columns hold the first item, so lists, filters and the PDF of old quotes
+  keep working.
+- `price_json` of the quote is the sum: the items' lines, then the discounts the price list gives for
+  the room's total order (a minimum order counts the whole room).
+- The picture is the room from above at an angle (same budget, ≤ 700 000 data-URL characters).
+- The customer's link (`quote.html?id=…&t=…`) shows the quote; **Open the room** loads the layout on
+  the product page (`index.html?room=<id>&t=<secret>`) into a new, unsaved room.
+
+Open: who may edit a room quote whose products have different owners (proposed: an owner of any of
+its products, docs/admin-users.md); whether the order handler can move items or only edit lines.
+
+## Package: the floor plane and the footprint
+
+Each product names a plane in its CADrs model that is the floor it stands on. The pre-build writes
+where that plane is in each combination's GLB, so the CPQ can stand the model on the room's floor
+whichever way the model was built.
+
+product.json, top level:
+
+```json
+"room": { "floorPlane": "Floor" }
+```
+
+and, wherever the plane is (top level `floor`, a combination's own `floor`, or its bom.json's;
+the combination's own wins, then bom.json's, then the top level, as for `explode`):
+
+```json
+"floor": { "origin": [0, 0, 0], "normal": [0, 1, 0], "xAxis": [1, 0, 0] }
+```
+
+- In the GLB's frame (metres, +Y up), like `explode`. `normal` points from the floor into the
+  product; `xAxis` is the plane's own x, the product's front-to-back or side-to-side as the designer
+  drew it, and becomes the direction of `rotation` 0.
+- The CPQ stands the model so that `origin` lies on the room's floor and `normal` points up. Without
+  `floor` it takes the model as it is: +Y up, the lowest point of its box on the floor.
+- The footprint is the model's box in the floor frame, worked out by the CPQ from the GLB (`x`, `z`
+  extents); the package carries no footprint. A product taller than the walls is still allowed.
+
+What CADrs needs to write (sloworks/cadrs work list, `docs/work/cpq.md`, not changed from here):
+
+1. A product setting **Floor plane**: one of the studio's Plane features (or a mate connector, which
+   has the x axis built in), stored by feature id and written as its name in `room.floorPlane`.
+2. In the pre-build, for each combination, the plane's origin, normal and x axis evaluated in that
+   combination and transformed into the GLB's frame, written as `floor` on the combination (or once
+   at the top level when every combination gives the same).
+3. Nothing when no plane is set: the CPQ's fallback above covers it.
+
+## Viewer
+
+The room lives in the product page (`web/src/room.ts`), not in the shared CADrs viewer
+(`web/viewer/`), which stays a one-model viewer; it borrows the viewer's navigation
+(`CadControls`), so turning and zooming the room feel the same. It has its own canvas over the
+viewer's while the room is open.
+
+- Left-drag on a product moves it on the floor; elsewhere, left-drag turns the view as in the viewer.
+- The selected product turns by 15° with the buttons, by 90° with Shift, and with `Q`/`E`.
+- A move or a turn that would put the footprint outside the outline is refused: the product stays
+  at its last allowed place (phase 2 adds the other products' footprints). The test is the
+  footprint's four corners inside the outline and no outline edge crossing the footprint, so it holds
+  for an outline with inside corners too.
+- Changing an option swaps the model and keeps its place; if the new footprint no longer fits, it
+  slides back inside.
+
+## Pricing
+
+Phase 1 prices the one product as today. From phase 2 the page sends each item to the existing
+`check` and shows a line per item with its total, and the room's total. Discounts by minimum order
+are worked out on the room's total by a new `POST /api/room/check` (items in, per-item prices and the
+room's discounts out), so the page never adds money itself. Extras that are "once per order" are
+counted once per room.
+
+## Settings
+
+| Setting | Default | |
+| --- | --- | --- |
+| `roomEnabled` | `0` | Shows the **Room** button on the product page |
+| `roomFloorColor` | `#d9d3c7` | Floor colour |
+| `roomWallColor` | `#efede8` | Wall colour |
+
+The customer can change both colours in the room; the admin's are where a room starts.

@@ -1,5 +1,7 @@
 import { api, ApiError, sameValues, type Catalog, type CheckResult, type Input, type ProductConfig, type Values } from './api';
 import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
+import { RoomView } from './room';
+import { RECTANGLE_LIMITS, rectangleRoom } from './room-layout';
 import { Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
@@ -42,8 +44,10 @@ async function start(): Promise<void> {
   const priceBox = el('div', { class: 'price' });
   const bomBox = el('details', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
-  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), languageSwitch()), catalogNav(catalog, productId), el('div', { class: 'layout' }, viewerHost, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
+  const stage = el('div', { class: 'stage' }, viewerHost);
+  root.append(el('header', { class: 'top' }, el('h1', {}, cfg.product.name), languageSwitch()), catalogNav(catalog, productId), el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, quoteForm)));
   const viewer = new Viewer(viewerHost);
+  const room = cfg.room ? roomMode(stage, cfg.room, () => last) : null;
 
   const controls = new Map<string, HTMLElement>();
   for (const input of cfg.inputs) {
@@ -100,6 +104,7 @@ async function start(): Promise<void> {
         return;
       }
       if (r.modelUrl) viewer.show(r.modelUrl, r.explode ?? []).catch(() => (status.textContent = t('cfg.modelFailed')));
+      room?.show(r);
       renderPrice(r);
       renderBom(r);
     } catch (e) {
@@ -162,6 +167,62 @@ async function start(): Promise<void> {
   });
 
   update();
+}
+
+/**
+ * The room on top of the product's 3D view (docs/room.md): a toggle on the view, and while open the
+ * room's size, colours and the turn buttons. The room is made on first open.
+ */
+function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, current: () => CheckResult | null): { show(r: CheckResult): void } {
+  const ITEM = 'i1';
+  let view: RoomView | null = null;
+  const canvasHost = el('div', { class: 'room-canvas' });
+  const msg = el('p', { class: 'room-msg', role: 'status' });
+  const number = (min: number, max: number, value: number, label: string) => {
+    const s = el('select', { 'aria-label': label }) as HTMLSelectElement;
+    for (let v = min; v <= max; v++) s.append(el('option', { value: String(v) }, String(v)));
+    s.value = String(value);
+    return s;
+  };
+  const width = number(...RECTANGLE_LIMITS.width, 5, t('cfg.roomWidth'));
+  const length = number(...RECTANGLE_LIMITS.length, 6, t('cfg.roomLength'));
+  const floor = el('input', { type: 'color', value: start.floorColor }) as HTMLInputElement;
+  const walls = el('input', { type: 'color', value: start.wallColor }) as HTMLInputElement;
+  const shape = () => rectangleRoom(+width.value, +length.value, floor.value, walls.value);
+  const turnLeft = el('button', { type: 'button', title: 'Q' }, '⟲ ', t('cfg.roomTurnLeft'));
+  const turnRight = el('button', { type: 'button', title: 'E' }, t('cfg.roomTurnRight'), ' ⟳');
+  const bar = el('div', { class: 'room-bar' },
+    el('label', {}, `${t('cfg.roomWidth')} `, width), el('label', {}, `${t('cfg.roomLength')} `, length),
+    el('label', {}, `${t('cfg.roomFloor')} `, floor), el('label', {}, `${t('cfg.roomWalls')} `, walls),
+    turnLeft, turnRight);
+  const box = el('div', { class: 'room', hidden: '' }, canvasHost, bar, el('p', { class: 'room-hint' }, t('cfg.roomHint')), msg);
+  const toggle = el('button', { type: 'button', class: 'room-toggle', 'aria-pressed': 'false' }, t('cfg.roomOpen'));
+  stage.append(box, toggle);
+
+  const report = () => { msg.textContent = view?.misfits.size ? t('cfg.roomNoFit') : ''; };
+  const load = (r: CheckResult | null) => {
+    if (!view || !r?.ok || !r.modelUrl) return;
+    view.setModel(ITEM, r.modelUrl, r.floor ?? null).catch(() => (msg.textContent = t('cfg.modelFailed')));
+  };
+  for (const c of [floor, walls]) c.addEventListener('input', () => view?.setRoom(shape()));
+  for (const c of [width, length]) c.addEventListener('input', () => { view?.setRoom(shape()); view?.frameRoom(); });
+  for (const [b, deg] of [[turnLeft, 15], [turnRight, -15]] as const) {
+    b.addEventListener('click', (e) => {
+      if (view && !view.turn((e as MouseEvent).shiftKey ? deg * 6 : deg)) msg.textContent = t('cfg.roomNoTurn');
+    });
+  }
+  toggle.addEventListener('click', () => {
+    const open = box.hidden;
+    box.hidden = !open;
+    toggle.textContent = open ? t('cfg.roomClose') : t('cfg.roomOpen');
+    toggle.setAttribute('aria-pressed', String(open));
+    if (open && !view) {
+      view = new RoomView(canvasHost, shape());
+      view.addEventListener('change', report);
+      load(current());
+    }
+  });
+  return { show: (r) => load(r) };
 }
 
 function control(input: Input, values: Values, changed: () => void): HTMLElement {
