@@ -211,7 +211,8 @@ final class Manifest
     /**
      * The floor plane of combination `$key` in its GLB's frame (its own in product.json, else
      * `$bomFloor` from its bom.json, else the product's), or null when none is well-formed:
-     * `origin`, `normal` and `xAxis`, the two axes non-zero and not parallel (docs/room.md).
+     * `origin`, `normal` and optionally `xAxis`, the two axes non-zero and not parallel (docs/room.md).
+     * The plane is CADrs's `cpq-floor-plane`; without one the room stands the model on its box.
      *
      * @return array{origin:list<float>,normal:list<float>,xAxis:list<float>}|null
      */
@@ -229,9 +230,11 @@ final class Manifest
             return null;
         }
         [$o, $n, $x] = [$vec($floor['origin'] ?? null), $vec($floor['normal'] ?? null), $vec($floor['xAxis'] ?? null)];
-        if ($o === null || $n === null || $x === null) {
+        if ($o === null || $n === null) {
             return null;
         }
+        // Without its own x axis the plane takes the GLB's x, or its z where x is the normal.
+        $x ??= abs($n[0]) > 0.9 * sqrt($n[0] ** 2 + $n[1] ** 2 + $n[2] ** 2) ? [0.0, 0.0, 1.0] : [1.0, 0.0, 0.0];
         $cross = [$n[1] * $x[2] - $n[2] * $x[1], $n[2] * $x[0] - $n[0] * $x[2], $n[0] * $x[1] - $n[1] * $x[0]];
         $len = fn ($v) => sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2);
         if ($len($n) < 1e-9 || $len($x) < 1e-9 || $len($cross) < 1e-6 * $len($n) * $len($x)) {

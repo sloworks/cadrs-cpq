@@ -90,39 +90,25 @@ owners and super admins, as for its product columns); the order handler edits li
 
 ## Package: the floor plane and the footprint
 
-Each product names a plane in its CADrs model that is the floor it stands on. The pre-build writes
-where that plane is in each combination's GLB, so the CPQ can stand the model on the room's floor
-whichever way the model was built.
+Each product's CADrs model has a plane named **`cpq-floor-plane`**: the floor it stands on (Markku,
+2026-12-18). **Publish product package…** writes where that plane is in each combination's GLB, so
+the CPQ stands the model on the room's floor whichever way the model was built. When the model has
+no such plane, CADrs warns at publishing and writes none, and the CPQ stands the model on its
+footprint box: +Y up, the lowest point of its box on the floor.
 
-product.json, top level:
-
-```json
-"room": { "floorPlane": "Floor" }
-```
-
-and, wherever the plane is (top level `floor`, a combination's own `floor`, or its bom.json's;
-the combination's own wins, then bom.json's, then the top level, as for `explode`):
+The format is in [package-format.md](package-format.md#floor-plane-room-mode):
 
 ```json
-"floor": { "origin": [0, 0, 0], "normal": [0, 1, 0], "xAxis": [1, 0, 0] }
+"floor": { "name": "cpq-floor-plane", "origin": [0, 0, 0], "normal": [0, 1, 0], "xAxis": [1, 0, 0] }
 ```
 
 - In the GLB's frame (metres, +Y up), like `explode`. `normal` points from the floor into the
-  product; `xAxis` is the plane's own x, the product's front-to-back or side-to-side as the designer
-  drew it, and becomes the direction of `rotation` 0.
-- The CPQ stands the model so that `origin` lies on the room's floor and `normal` points up. Without
-  `floor` it takes the model as it is: +Y up, the lowest point of its box on the floor.
-- The footprint is the model's box in the floor frame, worked out by the CPQ from the GLB (`x`, `z`
-  extents); the package carries no footprint. A product taller than the walls is still allowed.
-
-What CADrs needs to write (sloworks/cadrs work list, `docs/work/cpq.md`, not changed from here):
-
-1. A product setting **Floor plane**: one of the studio's Plane features (or a mate connector, which
-   has the x axis built in), stored by feature id and written as its name in `room.floorPlane`.
-2. In the pre-build, for each combination, the plane's origin, normal and x axis evaluated in that
-   combination and transformed into the GLB's frame, written as `floor` on the combination (or once
-   at the top level when every combination gives the same).
-3. Nothing when no plane is set: the CPQ's fallback above covers it.
+  product; `xAxis` is the plane's own x and becomes the direction of `rotation` 0. Without `xAxis`
+  the CPQ takes the GLB's x (its z when x is the normal).
+- The CPQ puts `origin` on the room's floor with `normal` up. The footprint is the model's box in the
+  floor frame, worked out from the GLB; the package carries no footprint. A product taller than the
+  walls is still allowed.
+- The check answer carries it as `floor` (null without one), always with an `xAxis`.
 
 ## Viewer
 

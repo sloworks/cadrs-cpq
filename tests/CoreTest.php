@@ -109,6 +109,7 @@ $floored['floor'] = ['origin' => [0, 0, 0], 'normal' => [0, 0, 1], 'xAxis' => [1
 $floored['combinations'][1]['floor'] = ['origin' => [0, 0.1, 0], 'normal' => [0, 1, 0], 'xAxis' => [0, 1, 0]];
 check(Manifest::fromArray($floored)->floor('c1')['normal'] === [0.0, 0.0, 1.0], "the product's floor plane");
 check(Manifest::fromArray($floored)->floor('c2') === null, 'a floor plane with parallel axes is dropped');
+check(Manifest::fromArray($floored)->floor('c1', ['name' => 'cpq-floor-plane', 'origin' => [0, 0, 0], 'normal' => [1, 0, 0]])['xAxis'] === [0.0, 0.0, 1.0], 'a floor plane without an x axis gets one across its normal');
 check(Manifest::fromArray($floored)->floor('c1', ['origin' => [0, 0, 0.5], 'normal' => [0, 1, 0], 'xAxis' => [1, 0, 0]])['origin'] === [0.0, 0.0, 0.5], "bom.json's floor plane wins over the product's");
 $c = new Configurator($m);
 $r = $c->check([]);

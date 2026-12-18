@@ -163,6 +163,28 @@ radians), all in the GLB's frame (+Y up). The product page sends a combination's
 model (`explode` in the check answer) and its Explode button plays them; without steps it spreads
 the parts from the centre.
 
+## Floor plane (room mode)
+
+`floor` is where the model's plane named `cpq-floor-plane` lies, for the room ([room.md](room.md)).
+CADrs's **Publish product package…** writes it from that plane and warns when the model has none
+(sloworks/cadrs, asked 2026-12-18). Like `explode`, it may be on a combination in product.json, in
+the combination's bom.json, or at the top level of product.json; the combination's own wins, then
+bom.json's, then the top level, so a plane that does not move between combinations is written once.
+
+```json
+"floor": { "name": "cpq-floor-plane", "origin": [0, 0, 0], "normal": [0, 1, 0], "xAxis": [1, 0, 0] }
+```
+
+| field | |
+| --- | --- |
+| `name` | the plane's name, `cpq-floor-plane`; not read, kept for people |
+| `origin` | a point of the plane, m, in the GLB's frame (+Y up) |
+| `normal` | unit vector from the floor into the product |
+| `xAxis` | optional, the plane's own x, the product's 0° direction in the room; not parallel to `normal` |
+
+A `floor` that is not well-formed is ignored, as is a missing one: the room then stands the model on
+the lowest point of its box.
+
 ## bom.json
 
 The shape of CADrs's `get_bom` answer, plus the values the rules drove and the part properties:
