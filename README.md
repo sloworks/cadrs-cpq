@@ -26,6 +26,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `db/updates/` | Statements to run once on a database made before a change to `schema.sql` |
 | `tools/make-sample-package.py` | Writes a sample table package folder until CADrs writes pre-built combinations |
 | `tools/make-sample-chair.py` | Writes a sample chair package: seat width and height, fabric or leather, colour, armrests |
+| `tools/make-install-package.mjs` | Builds the pages and writes the full install zip for an empty hotel ([docs/deploy.md](docs/deploy.md#first-install)) |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 | `tools/dev-router.php` | Router for `php -S` in local runs |
 | `tests/` | `run.php` runs every `*Test.php` (`CoreTest`, `ApiTest`, `UsersTest`, `LanguageTest`, `ChairTest`) |
@@ -88,7 +89,8 @@ and how to add a language.
 The configurator is at http://localhost:8000. With `'mail' => ['transport' => 'file', ...]` emails
 are written as `.eml` files instead of sent.
 
-On a web hotel, follow [docs/deploy.md](docs/deploy.md) (the steps used for cpq.sloworks.fi): the
+On a web hotel, follow [docs/deploy.md](docs/deploy.md) (the steps used for cpq.sloworks.fi); a fresh
+install goes up as one zip from `node tools/make-install-package.mjs --app-dir /home/<account>/cpq`. The
 CPQ gets its own subdomain whose document root holds the contents of `public/`, with `config/`,
 `src/` and `storage/` outside it and `$appDir` in `api.php` set to their absolute path. Set
 `mail.from` to `'Name <address>'` with an address on the hotel's own domain, or its mail server

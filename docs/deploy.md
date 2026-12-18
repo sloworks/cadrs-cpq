@@ -46,21 +46,48 @@ instead; then upload `public/` as it is and leave `$appDir` alone.
 
 ## First install
 
-1. Build on your own computer: `cd web && npm ci && npm run build`. This writes `public/assets/`.
-2. Upload `config/`, `src/` and `db/` to `/home/<account>/cpq/`, and the contents of `public/`
-   (with `.htaccess` and `assets/`; some FTP programs hide files starting with a dot) to the
-   document root. Create an empty `storage/` folder in `/home/<account>/cpq/`.
-   `web/`, `tests/`, `tools/` and `node_modules/` stay at home.
-3. Control panel: create a MariaDB database and user, then import `db/schema.sql` in phpMyAdmin.
+A fresh install, on an empty database and empty folders, goes up as one **install package**.
+
+1. Build it on your own computer (Node 20 or newer):
+
+   ```sh
+   node tools/make-install-package.mjs --app-dir /home/<account>/cpq
+   ```
+
+   This runs `npm ci` (first time) and `npm run build` in `web/`, then writes
+   `cpq-install-<date>.zip` with a `README.txt` and three folders:
+
+   | In the zip | Goes to | What |
+   |---|---|---|
+   | `app-folder/` | `/home/<account>/cpq/` | `src/`, `config/config.example.php`, an empty `storage/` |
+   | `document-root/` | `/home/<account>/public_html/cpq/` | `index.html`, `admin.html`, `quote.html`, `viewer.html`, `api.php`, `.htaccess`, `assets/` |
+   | `database/schema.sql` | phpMyAdmin | every table, at the version the package was built from |
+
+   `--app-dir` writes `$appDir` into `api.php`; without it, set `$appDir` by hand after upload.
+   `--out <file>` names the zip; `--no-build` packs `public/assets/` as it is. The package holds no
+   password, token or hash: `config/config.php` is never packed.
+2. Upload `app-folder/` into `/home/<account>/cpq/` and the **contents** of `document-root/` into
+   the document root (with `.htaccess`; some FTP programs hide files starting with a dot). Make
+   `storage/` writable by PHP.
+3. Control panel: create a MariaDB database and user. In phpMyAdmin pick that database and
+   **Import** `database/schema.sql` (or paste it into the **SQL** tab), once. It makes every table
+   at today's version, so the files in `db/updates/` and an update package's SQL are **not** run on
+   a fresh install; they are for a database made by an older `schema.sql`.
 4. Copy `config/config.example.php` to `config/config.php` on the hotel and set:
    - `db`: `mysql:host=localhost;dbname=<database>;charset=utf8mb4`, the user and password
    - `adminTokenSha256`: the sha256 of a long random token (see below)
    - `baseUrl`: `https://cpq.sloworks.fi`
    - `mail.from`: `'Quotes <quotes@sloworks.fi>'` (name, then the address in `< >`), with an
      address on sloworks.fi, or the hotel's mail server may drop the quotes
-5. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token (a super
+5. Run the checks under **Check it**.
+6. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token (a super
    admin, [admin-users.md](admin-users.md)), then fill in **Settings** and **Prices**, upload a
    product under **Products**, and add the other admins under **Users**.
+
+Without Node on your computer, the same layout by hand: `src/`, `config/config.example.php` and an
+empty `storage/` to the app folder, the contents of `public/` (after a build elsewhere) to the
+document root, `db/schema.sql` into phpMyAdmin. `web/`, `tests/`, `tools/` and `node_modules/`
+never go to the hotel.
 
 ### The admin token and its hash
 
@@ -155,6 +182,12 @@ above in order first; if 1 to 3 pass and 4 does not, it is the rewrite:
 
 ## Updates
 
-Build again, upload `public/assets/` and `src/`, and any other files the change lists. A change
-to `db/schema.sql` comes with a file in `db/updates/` (dated) to run once in phpMyAdmin's SQL tab;
-`schema.sql` itself is for an empty database only.
+An existing install gets an **update package** (`cpq-update-<date>.zip`, its `README.txt` lists
+where each part goes): `app-folder/src/`, `document-root/assets/` and the `.html` pages, and
+`database/update-hotel-<date>.sql`. That SQL holds every `db/updates/` file since the hotel install
+(2026-12-14) in order and is safe to run again; run it in phpMyAdmin **before** copying the new
+`src/`. An update package never holds `api.php`, `.htaccess`, `config/config.php` or `storage/`:
+leave those on the hotel as they are.
+
+A change to `db/schema.sql` comes with a dated file in `db/updates/` holding the same change for an
+existing database; `schema.sql` itself is for an empty database only.

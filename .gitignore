@@ -10,3 +10,4 @@ public/assets/viewer.css
 public/assets/pdf.worker.min.mjs
 web/.test-out/
 public/samples/
+cpq-install-*.zip
