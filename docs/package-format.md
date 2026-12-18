@@ -153,6 +153,15 @@ combination by its values, so the key's form is CADrs's choice.
 Each `model.glb` should be about 100-300 KB, which puts the example table at about 0.1-0.3 GB.
 Phase 0 measures the real sizes against this budget.
 
+## Exploded view
+
+`explode` (top level, or on a combination to override it) is the exploded view CADrs publishes
+from an assembly of the product's parts: steps of `parts` (GLB node `extras.partId`), an `order`,
+and either `direction` (unit vector) and `distance` (m) or `rotate: {point, axis, angle}` (m,
+radians), all in the GLB's frame (+Y up). The product page sends a combination's steps with its
+model (`explode` in the check answer) and its Explode button plays them; without steps it spreads
+the parts from the centre.
+
 ## bom.json
 
 The shape of CADrs's `get_bom` answer, plus the values the rules drove and the part properties:

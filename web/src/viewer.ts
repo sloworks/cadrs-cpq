@@ -1,3 +1,4 @@
+import type { ExplodeStep } from '../viewer/src/format';
 import { CPQ_PANELS, ViewerApp } from '../viewer/src/ui';
 
 /** Data URL budget for the quote picture: the hotel refuses request bodies from about 5 MB (docs/deploy.md). */
@@ -16,7 +17,7 @@ export class Viewer {
     this.app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true, exposure: 0.62, lang: document.documentElement.lang });
   }
 
-  async show(url: string): Promise<void> {
+  async show(url: string, explode: ExplodeStep[] = []): Promise<void> {
     this.latest = url;
     let p = this.cache.get(url);
     if (!p) {
@@ -29,7 +30,7 @@ export class Viewer {
     }
     const glb = await p;
     if (this.latest !== url) return; // a newer choice arrived while loading
-    await this.app.showModel(glb);
+    await this.app.showModel(glb, undefined, explode);
   }
 
   /**

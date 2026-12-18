@@ -1,3 +1,4 @@
+import type { ExplodeStep } from '../viewer/src/format';
 import { language, t } from './i18n';
 
 export interface Row { id: string; label: string }
@@ -36,6 +37,8 @@ export interface CheckResult {
   ok: boolean; key: string; messages: string[]; values: Record<string, unknown>;
   bom?: { partNumber: string; description: string; bom: BomRow[] } | null;
   modelUrl?: string | null; price?: Price; extras?: string[];
+  /** The exploded view's steps for this model, empty without one. */
+  explode?: ExplodeStep[];
 }
 export type Values = Record<string, number | string | boolean>;
 

@@ -177,9 +177,10 @@ export class Measure implements Tool {
   private circles(part: Part): Circle[] {
     const info = this.hints[part.id];
     if (!info?.circles?.length) return [];
-    const offset = part.object.getWorldPosition(new THREE.Vector3()).sub(worldBase(part));
     return info.circles.map((c) => ({
-      center: new THREE.Vector3(...c.center).add(offset), normal: new THREE.Vector3(...c.normal).normalize(), radius: c.radius,
+      center: new THREE.Vector3(...c.center).applyMatrix4(part.motion),
+      normal: new THREE.Vector3(...c.normal).transformDirection(part.motion),
+      radius: c.radius,
     }));
   }
 
@@ -314,8 +315,3 @@ function fmt(v: number): string {
   return v.toFixed(2);
 }
 
-/** Where the part sits when assembled, so hints follow it when exploded. */
-function worldBase(part: Part): THREE.Vector3 {
-  const parent = part.object.parent;
-  return part.basePosition.clone().applyMatrix4(parent ? parent.matrixWorld : new THREE.Matrix4());
-}

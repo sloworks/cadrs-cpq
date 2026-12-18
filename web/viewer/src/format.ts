@@ -57,13 +57,16 @@ export interface PartInfo {
   circles?: { center: Vec3; normal: Vec3; radius: number }[];
 }
 
+/** A move along `direction` by `distance`, or a turn given by `rotate`. */
 export interface ExplodeStep {
   parts: string[];
   /** Model coordinates; normalised by the viewer. */
-  direction: Vec3;
+  direction?: Vec3;
   /** Metres. */
-  distance: number;
-  /** Steps with the same order move together; default is the step's index. */
+  distance?: number;
+  /** A turn about the axis through `point` (metres) along `axis` by `angle` (radians). */
+  rotate?: { point: Vec3; axis: Vec3; angle: number };
+  /** Steps with the same order move together, each group from where the earlier left its parts; default is the step's index. */
   order?: number;
 }
 

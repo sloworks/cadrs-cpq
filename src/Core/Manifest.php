@@ -208,6 +208,44 @@ final class Manifest
         return $keys;
     }
 
+    /**
+     * The exploded view's steps for combination `$key` (its own, else the product's), keeping only
+     * well-formed ones: `parts` and either `direction` + `distance` or `rotate` (docs/package-format.md).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function explode(?string $key): array
+    {
+        $steps = $this->raw['explode'] ?? [];
+        foreach ($this->raw['combinations'] ?? [] as $c) {
+            if (($c['key'] ?? null) === $key && is_array($c['explode'] ?? null)) {
+                $steps = $c['explode'];
+            }
+        }
+        $vec = fn ($v) => is_array($v) && count($v) === 3 && array_is_list($v) && array_filter($v, fn ($x) => !is_int($x) && !is_float($x)) === []
+            ? array_map('floatval', $v) : null;
+        $num = fn ($v) => is_int($v) || is_float($v) ? (float) $v : null;
+        $out = [];
+        foreach (is_array($steps) ? $steps : [] as $i => $s) {
+            $parts = $s['parts'] ?? null;
+            if (!is_array($parts) || $parts === [] || array_filter($parts, fn ($p) => !is_string($p)) !== []) {
+                continue;
+            }
+            $step = ['parts' => array_values($parts), 'order' => is_int($s['order'] ?? null) ? $s['order'] : $i];
+            $r = $s['rotate'] ?? null;
+            if (is_array($r) && $vec($r['point'] ?? null) && $vec($r['axis'] ?? null) && $num($r['angle'] ?? null) !== null) {
+                $step['rotate'] = ['point' => $vec($r['point']), 'axis' => $vec($r['axis']), 'angle' => $num($r['angle'])];
+            } elseif ($vec($s['direction'] ?? null) && $num($s['distance'] ?? null) !== null) {
+                $step['direction'] = $vec($s['direction']);
+                $step['distance'] = $num($s['distance']);
+            } else {
+                continue;
+            }
+            $out[] = $step;
+        }
+        return $out;
+    }
+
     /** Default value of every input. @return array<string,mixed> */
     public function defaults(): array
     {

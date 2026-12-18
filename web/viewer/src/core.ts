@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
 import type { ExplodeStep, ViewState, Vec3 } from './format';
-import { DIMETRIC_BACK, explodeOffsets, frameBox } from './geometry';
+import { DIMETRIC_BACK, explodeMotions, frameBox } from './geometry';
 import { Section } from './section';
 import { CadControls } from './controls';
 import { t } from './i18n';
@@ -31,7 +31,10 @@ export interface Part {
   /** Feature edges: from the file when it has line primitives, else computed. */
   edges: THREE.LineSegments[];
   looks: Look[];
-  basePosition: THREE.Vector3;
+  /** The node's own matrix when assembled. */
+  baseMatrix: THREE.Matrix4;
+  /** Its explode motion now, model coordinates. */
+  motion: THREE.Matrix4;
   /** Centre of the assembled part, model coordinates. */
   center: THREE.Vector3;
 }
@@ -296,7 +299,7 @@ export class ViewerCore extends EventTarget {
         return e;
       });
     }
-    return { id, name, object, meshes, edges, looks, basePosition: object.position.clone(), center: box.getCenter(new THREE.Vector3()) };
+    return { id, name, object, meshes, edges, looks, baseMatrix: object.matrix.clone(), motion: new THREE.Matrix4(), center: box.getCenter(new THREE.Vector3()) };
   }
 
   // ---- selection, visibility ----
@@ -589,14 +592,15 @@ export class ViewerCore extends EventTarget {
   private applyExplode(): void {
     const parts = [...this.parts.values()];
     const center = this.modelBox.getCenter(new THREE.Vector3());
-    const offsets = explodeOffsets(parts, center, this.explodeSteps, this.explode);
-    const m3 = new THREE.Matrix3();
+    const motions = explodeMotions(parts, center, this.explodeSteps, this.explode);
+    const toParent = new THREE.Matrix4();
     for (const p of parts) {
-      const off = offsets.get(p.id)!;
+      p.motion.copy(motions.get(p.id)!);
       const parent = p.object.parent!;
       parent.updateMatrixWorld();
-      m3.setFromMatrix4(parent.matrixWorld).invert();
-      p.object.position.copy(p.basePosition).add(off.applyMatrix3(m3));
+      // local = parent⁻¹ · motion · parent · assembled local
+      toParent.copy(parent.matrixWorld).invert().multiply(p.motion).multiply(parent.matrixWorld).multiply(p.baseMatrix);
+      toParent.decompose(p.object.position, p.object.quaternion, p.object.scale);
     }
     this.root?.updateMatrixWorld(true);
     this.invalidate();
