@@ -139,3 +139,11 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
 .room-hint { bottom: 8px; color: #555; }
 .room-msg { bottom: 34px; color: #a33; }
 .room-msg:empty { display: none; }
+.room-bar select { font: inherit; }
+.room-bar button:disabled { opacity: .4; cursor: default; }
+.room-price[hidden] { display: none; }
+.room-price h2 { font-size: 1rem; margin: 12px 0 4px; }
+.room-price ul { list-style: none; padding: 0; margin: 0 0 8px; }
+.room-price li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 4px; border-radius: 4px; }
+.room-price li.on { background: #e8f0fb; }
+.room-price li button.link { font: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; color: inherit; text-decoration: underline dotted; }

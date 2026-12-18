@@ -95,6 +95,26 @@ function strictlyInsideConvex(p: Point, box: Point[]): boolean {
   return true;
 }
 
+/** Whether two convex polygons overlap with some area; touching edges do not count (separating axes). */
+export function overlaps(a: Point[], b: Point[], eps = 1e-6): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const nx = q[1] - p[1], nz = p[0] - q[0];
+      const len = Math.hypot(nx, nz) || 1;
+      const project = (ps: Point[]) => ps.map(([x, z]) => (x * nx + z * nz) / len);
+      const pa = project(a), pb = project(b);
+      if (Math.max(...pa) <= Math.min(...pb) + eps || Math.max(...pb) <= Math.min(...pa) + eps) return false;
+    }
+  }
+  return true;
+}
+
+/** Whether a footprint box lies on the floor and clear of every obstacle box. */
+export function free(box: Point[], outline: Point[], obstacles: Point[][] = []): boolean {
+  return fits(box, outline) && !obstacles.some((o) => overlaps(box, o));
+}
+
 /** The outline's bounding box: [minX, minZ, maxX, maxZ]. */
 export function bounds(outline: Point[]): [number, number, number, number] {
   const xs = outline.map((p) => p[0]), zs = outline.map((p) => p[1]);
@@ -102,11 +122,12 @@ export function bounds(outline: Point[]): [number, number, number, number] {
 }
 
 /**
- * A place for a footprint near (x, z) that fits the outline: the point itself, else the first fit on
+ * A place for a footprint near (x, z) on the floor and clear of `obstacles`: the point itself, else the first fit on
  * rings around it (5 cm apart up to 1 m, then 20 cm), else null when the footprint fits nowhere.
  */
-export function nearestFit(f: Footprint, x: number, z: number, rotation: number, outline: Point[]): Point | null {
-  if (fits(corners(f, x, z, rotation), outline)) return [x, z];
+export function nearestFit(f: Footprint, x: number, z: number, rotation: number, outline: Point[], obstacles: Point[][] = []): Point | null {
+  const ok = (px: number, pz: number) => free(corners(f, px, pz, rotation), outline, obstacles);
+  if (ok(x, z)) return [x, z];
   const [x0, z0, x1, z1] = bounds(outline);
   const reach = Math.hypot(x1 - x0, z1 - z0) + Math.hypot(x - (x0 + x1) / 2, z - (z0 + z1) / 2);
   for (let r = 0.05; r <= reach; r += r < 1 ? 0.05 : 0.2) {
@@ -114,7 +135,7 @@ export function nearestFit(f: Footprint, x: number, z: number, rotation: number,
     let best: Point | null = null;
     for (let k = 0; k < n; k++) {
       const a = (2 * Math.PI * k) / n, px = x + r * Math.cos(a), pz = z + r * Math.sin(a);
-      if (fits(corners(f, px, pz, rotation), outline)) { best = [px, pz]; break; }
+      if (ok(px, pz)) { best = [px, pz]; break; }
     }
     if (best) return best;
   }

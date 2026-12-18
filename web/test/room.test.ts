@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { corners, fits, inside, nearestFit, rectangleRoom, type Point } from '../src/room-layout';
+import { corners, fits, free, inside, nearestFit, overlaps, rectangleRoom, type Point } from '../src/room-layout';
 
 const L: Point[] = [[0, 0], [6, 0], [6, 3], [3, 3], [3, 8], [0, 8]];
 
@@ -47,4 +47,22 @@ test('nearestFit slides a footprint back inside', () => {
   assert.ok(fits(corners(f, p[0], p[1], 0), room));
   assert.ok(Math.abs(p[0] - 0.9) < 0.1);
   assert.equal(nearestFit({ halfX: 4, halfZ: 4 }, 1, 1, 0, room), null);
+});
+
+test('footprints overlap with area, not when they only touch', () => {
+  const f = { halfX: 0.5, halfZ: 0.5 };
+  assert.ok(overlaps(corners(f, 1, 1, 0), corners(f, 1.9, 1, 0)));
+  assert.ok(!overlaps(corners(f, 1, 1, 0), corners(f, 2, 1, 0)));
+  // Turned 45°, the second box's corner reaches 0.707 from its centre.
+  assert.ok(overlaps(corners(f, 1, 1, 0), corners(f, 2.2, 1, 45)));
+  assert.ok(!overlaps(corners(f, 1, 1, 0), corners(f, 2.3, 1, 45)));
+});
+
+test('nearestFit keeps clear of other products', () => {
+  const room = rectangleRoom(3, 5, '', '').outline;
+  const f = { halfX: 0.5, halfZ: 0.5 };
+  const other = corners(f, 1.5, 2.5, 0);
+  assert.ok(!free(corners(f, 1.5, 2.5, 0), room, [other]));
+  const p = nearestFit(f, 1.5, 2.5, 0, room, [other])!;
+  assert.ok(free(corners(f, p[0], p[1], 0), room, [other]));
 });

@@ -17,8 +17,8 @@ is the first shape that makes one.
 
 | Phase | What the customer gets | State |
 | --- | --- | --- |
-| 1 | Room on/off in Settings; floor size and colours; the configured product stands in the room and is dragged and turned; it cannot leave the floor | built (this page's PR) |
-| 2 | Several products: add from the catalogue, select one to configure it in the panel, copy, remove; overlap refused; one price for the room | |
+| 1 | Room on/off in Settings; floor size and colours; the configured product stands in the room and is dragged and turned; it cannot leave the floor | built (PR 31) |
+| 2 | Several products: add from the catalogue, select one to configure it in the panel, copy, remove; overlap refused; one price for the room | built (PR 31) |
 | 3 | Room quote: every product as its own block of lines, one total, the room picture; layout saved with the quote and opened from its link | |
 | 4 | Snapping to walls and to other products, saved layouts by link without a quote, textures, wall openings | |
 
@@ -61,7 +61,7 @@ What the page keeps and, from phase 3, sends with a room quote:
 - An item is one configuration exactly as the single-product page sends it (`values`, `quantity`,
   `extras`), plus its place. `version` pins the package, as a quote does, so a layout opened later
   shows what was quoted; the server checks each item again as it checks a single product.
-- Phase 1 keeps the layout in the page only (one item).
+- Until phase 3 the layout lives in the page only; reloading the page empties the room.
 
 ## Quote storage (phase 3)
 
@@ -127,20 +127,30 @@ viewer's while the room is open.
 
 - Left-drag on a product moves it on the floor; elsewhere, left-drag turns the view as in the viewer.
 - The selected product turns by 15° with the buttons, by 90° with Shift, and with `Q`/`E`.
-- A move or a turn that would put the footprint outside the outline is refused: the product stays
-  at its last allowed place (phase 2 adds the other products' footprints). The test is the
+- A move or a turn that would put the footprint outside the outline or over another product's
+  footprint is refused: the product stays at its last allowed place, or slides along the wall or
+  product it met. The test is the
   footprint's four corners inside the outline and no outline edge crossing the footprint, so it holds
   for an outline with inside corners too.
 - Changing an option swaps the model and keeps its place; if the new footprint no longer fits, it
-  slides back inside.
+  moves to the nearest free place, and is shown red with a message when there is none.
+- **Add product** lists the catalogue's products (the pinned one on a pinned page) and puts the new
+  one at the free place nearest the middle of the floor; **Copy** puts a copy of the selected one,
+  with its options, beside it; **Remove** or Delete takes the selected one out. Selecting a product,
+  in the room or in the room's price list, hands it to the option panel; the category tabs are hidden
+  while the room is open, so a click there cannot drop the room.
+- The quote form still quotes the selected product until phase 3, and says so.
 
 ## Pricing
 
-Phase 1 prices the one product as today. From phase 2 the page sends each item to the existing
-`check` and shows a line per item with its total, and the room's total. Discounts by minimum order
-are worked out on the room's total by a new `POST /api/room/check` (items in, per-item prices and the
-room's discounts out), so the page never adds money itself. Extras that are "once per order" are
-counted once per room.
+The panel shows the selected product's price as before, and under it the room's: a line per
+product (name, quantity, price with VAT) and the room's total from `POST /api/room/check` (items
+in, each item's check and price, and their sum out; at most 50 items), so the page never adds money
+itself. Each item is priced as a single product is, with its own discounts.
+
+Open (phase 3): whether a minimum-order discount should count the whole room's total rather than
+each product's, and whether extras priced once per order are counted once per room. Both change
+`room/check`, not the page.
 
 ## Settings
 

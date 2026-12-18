@@ -35,6 +35,7 @@ use Cpq\Infra\UploadError;
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview, explode, floor
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
  *   POST /api/products/{id}/quotes                  {values, quantity, extras?, name, email, note?, language, image?} -> stored quote
+ *   POST /api/room/check                            {items: [{product, values, quantity?, extras?}]} -> each item's ok, messages and price, and the room's total (docs/room.md)
  *   GET  /api/quotes/{id}?t=<secret>                the customer's quote, from the link in their email
  *   GET  /api/quotes/{id}/pdf?t=<secret>
  *   POST /api/quotes/{id}/accept                    {t}
@@ -135,6 +136,9 @@ final class App
             }
             if ($method === 'GET' && $path === '/api/products') {
                 return Response::json($this->publishedProducts($this->t->language));
+            }
+            if ($method === 'POST' && $path === '/api/room/check') {
+                return Response::json($this->roomCheck($this->jsonBody($body), $this->t->language));
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body, $headers);
@@ -339,6 +343,49 @@ final class App
             );
         }
         return $result;
+    }
+
+    /** Most products one room check prices. */
+    public const ROOM_MAX_ITEMS = 50;
+
+    /**
+     * Each item checked and priced as a single product is, and the room's total: the sum of the
+     * items' prices, null when any item is refused or has no price.
+     *
+     * @param array<string,mixed> $req
+     * @return array{items:list<array<string,mixed>>,total:?array<string,mixed>}
+     */
+    private function roomCheck(array $req, string $lang): array
+    {
+        $items = $req['items'] ?? null;
+        if (!is_array($items) || !array_is_list($items) || count($items) > self::ROOM_MAX_ITEMS) {
+            throw new UserError('err.roomItems', ['max' => self::ROOM_MAX_ITEMS]);
+        }
+        $manifests = [];
+        $out = [];
+        $total = ['currency' => null, 'net' => 0, 'discount' => 0, 'vat' => 0, 'gross' => 0];
+        $complete = true;
+        foreach ($items as $item) {
+            $id = is_array($item) ? (string) ($item['product'] ?? '') : '';
+            $m = $manifests[$id] ??= ($id === '' ? null : $this->packages->publishedManifest($id, true));
+            if ($m === null) {
+                $out[] = ['product' => $id, 'ok' => false, 'messages' => [$this->t->t('err.noProduct')], 'price' => null];
+                $complete = false;
+                continue;
+            }
+            $r = $this->check($m, $item, $lang);
+            $price = $r['price'] ?? null;
+            $out[] = ['product' => $id, 'ok' => $r['ok'], 'messages' => $r['messages'] ?? [], 'price' => $price];
+            if (!$r['ok'] || $price === null || ($total['currency'] !== null && $total['currency'] !== $price['currency'])) {
+                $complete = false;
+                continue;
+            }
+            $total['currency'] = $price['currency'];
+            foreach (['net', 'discount', 'vat', 'gross'] as $k) {
+                $total[$k] += $price[$k];
+            }
+        }
+        return ['items' => $out, 'total' => $complete && $out !== [] ? $total : null];
     }
 
     /** @param array<string,mixed> $req */

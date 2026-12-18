@@ -85,6 +85,10 @@ export const api = {
     call<CheckResult>(`/api/products/${encodeURIComponent(id)}/check`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, quantity, extras }),
     }),
+  roomCheck: (items: { product: string; values: Values; quantity: number; extras: string[] }[]) =>
+    call<{ items: { product: string; ok: boolean; messages: string[]; price: Price | null }[]; total: { currency: string; net: number; discount: number; vat: number; gross: number } | null }>('/api/room/check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }),
+    }),
   quote: (id: string, body: { values: Values; quantity: number; extras: string[]; name: string; email: string; note: string; language: string; image: string | null }) =>
     call<{ id: string; status: 'requested' | 'sent'; validUntil: string; price: Price }>(`/api/products/${encodeURIComponent(id)}/quotes`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

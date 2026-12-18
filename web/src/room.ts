@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CadControls } from '../viewer/src/controls';
 import type { Floor } from './api';
-import { bounds, corners, fits, nearestFit, type Footprint, type Point, type Room } from './room-layout';
+import { bounds, corners, free, nearestFit, type Footprint, type Point, type Room } from './room-layout';
 
 const WALL_THICKNESS = 0.1;
 
@@ -20,7 +20,8 @@ interface Placed {
 /**
  * The room on the product page (docs/room.md): floor outline, walls, and the products in it, which
  * the customer drags on the floor and turns. Navigation is the viewer's.
- * Events: `change` (a product moved, turned or no longer fits), `select`.
+ * Products keep clear of the walls and of each other by their footprint boxes.
+ * Events: `change` (a product moved, turned or no longer fits), `select`, `delete` (the Delete key on a selected product).
  */
 export class RoomView extends EventTarget {
   readonly renderer: THREE.WebGLRenderer;
@@ -79,6 +80,11 @@ export class RoomView extends EventTarget {
     el.addEventListener('pointercancel', (e) => this.onUp(e));
     el.tabIndex = 0;
     el.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected) {
+        this.dispatchEvent(new Event('delete'));
+        e.preventDefault();
+        return;
+      }
       if (e.key !== 'q' && e.key !== 'Q' && e.key !== 'e' && e.key !== 'E') return;
       this.turn((e.key.toLowerCase() === 'q' ? 1 : -1) * (e.shiftKey ? 90 : 15));
       e.preventDefault();
@@ -165,10 +171,12 @@ export class RoomView extends EventTarget {
   }
 
   /**
-   * Shows `url` as product `id`: a new product goes to the middle of the floor, an existing one keeps
-   * its place and turn and slides back inside if its new footprint does not fit there.
+   * Shows `url` as product `id`: a new product goes to the free place nearest `near` (default the
+   * middle of the floor) and is selected; an existing one keeps its place and turn and moves to the
+   * nearest free place if its new footprint does not fit there. False when a new product fits nowhere,
+   * and it is not added.
    */
-  async setModel(id: string, url: string, floor: Floor | null): Promise<void> {
+  async setModel(id: string, url: string, floor: Floor | null, near?: { x: number; z: number; rotation: number }): Promise<boolean> {
     let p = this.cache.get(url);
     if (!p) {
       p = fetch(url).then((r) => {
@@ -181,7 +189,7 @@ export class RoomView extends EventTarget {
     this.latest.set(id, url);
     const glb = await p;
     const gltf = await this.loader.parseAsync(glb.slice(0), '');
-    if (this.latest.get(id) !== url) return; // a newer choice arrived while loading
+    if (this.latest.get(id) !== url) return true; // a newer choice arrived, or the product was removed, while loading
     const old = this.items.get(id);
     const model = standOnFloor(gltf.scene, floor);
     const box = new THREE.Box3().setFromObject(model);
@@ -200,7 +208,14 @@ export class RoomView extends EventTarget {
       place = { ...old, group, footprint, url };
     } else {
       const [x0, z0, x1, z1] = bounds(this.room.outline);
-      place = { id, group, footprint, x: (x0 + x1) / 2, z: (z0 + z1) / 2, rotation: 0, url };
+      const at = near ?? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, rotation: 0 };
+      const spot = nearestFit(footprint, at.x, at.z, at.rotation, this.room.outline, this.obstacles(id));
+      if (!spot) {
+        disposeTree(group);
+        this.latest.delete(id);
+        return false;
+      }
+      place = { id, group, footprint, x: spot[0], z: spot[1], rotation: at.rotation, url };
     }
     this.items.set(id, place);
     this.scene.add(group);
@@ -208,6 +223,32 @@ export class RoomView extends EventTarget {
     if (!old) this.select(id);
     this.updateSelection();
     this.invalidate();
+    return true;
+  }
+
+  /** Takes product `id` out of the room, also while its model is still loading. */
+  remove(id: string): void {
+    this.latest.delete(id);
+    const p = this.items.get(id);
+    if (!p) return;
+    this.scene.remove(p.group);
+    disposeTree(p.group);
+    this.items.delete(id);
+    this.misfits.delete(id);
+    if (this.selected === id) this.select(null);
+    this.changed();
+    this.invalidate();
+  }
+
+  /** Where product `id` stands, or null. */
+  placeOf(id: string): { x: number; z: number; rotation: number } | null {
+    const p = this.items.get(id);
+    return p ? { x: p.x, z: p.z, rotation: p.rotation } : null;
+  }
+
+  /** Footprint boxes of every product but `id`. */
+  private obstacles(id: string): Point[][] {
+    return [...this.items.values()].filter((p) => p.id !== id).map((p) => corners(p.footprint, p.x, p.z, p.rotation));
   }
 
   select(id: string | null): void {
@@ -221,7 +262,7 @@ export class RoomView extends EventTarget {
     const p = this.selected ? this.items.get(this.selected) : null;
     if (!p) return false;
     const rotation = ((p.rotation + deg) % 360 + 360) % 360;
-    const at = nearestFit(p.footprint, p.x, p.z, rotation, this.room.outline);
+    const at = nearestFit(p.footprint, p.x, p.z, rotation, this.room.outline, this.obstacles(p.id));
     if (!at) return false;
     [p.x, p.z, p.rotation] = [at[0], at[1], rotation];
     this.place(p);
@@ -254,9 +295,9 @@ export class RoomView extends EventTarget {
 
   // ---- placing ----
 
-  /** Keeps `p` where it is if it fits, else at the nearest place that does; a misfit stays put. */
+  /** Keeps `p` where it is if it is free, else at the nearest place that is; a misfit stays put. */
   private settle(p: Placed): void {
-    const at = nearestFit(p.footprint, p.x, p.z, p.rotation, this.room.outline);
+    const at = nearestFit(p.footprint, p.x, p.z, p.rotation, this.room.outline, this.obstacles(p.id));
     if (at) {
       [p.x, p.z] = at;
       this.misfits.delete(p.id);
@@ -337,8 +378,9 @@ export class RoomView extends EventTarget {
     const p = this.items.get(d.id);
     if (!f || !p) return;
     const x = f.x + d.dx, z = f.z + d.dz;
-    const ok = (px: number, pz: number) => fits(corners(p.footprint, px, pz, p.rotation), this.room.outline);
-    // Against a wall the product slides along it rather than stopping dead.
+    const others = this.obstacles(p.id);
+    const ok = (px: number, pz: number) => free(corners(p.footprint, px, pz, p.rotation), this.room.outline, others);
+    // Against a wall or another product it slides along rather than stopping dead.
     const to: Point | null = ok(x, z) ? [x, z] : ok(x, p.z) ? [x, p.z] : ok(p.x, z) ? [p.x, z] : null;
     if (!to) return;
     [p.x, p.z] = to;

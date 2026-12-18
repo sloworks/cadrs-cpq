@@ -200,6 +200,13 @@ check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomF
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomEnabled' => true, 'roomWallColor' => '#ffffff']));
 check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['room'] === ['floorColor' => '#d9d3c7', 'wallColor' => '#ffffff'], 'the room on, with its colours');
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['roomEnabled' => false]));
+$roomItem = ['product' => 'table-basic', 'values' => $m['combinations'][0]['values'], 'quantity' => 1];
+$one = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode($roomItem)));
+$r = $json($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => [$roomItem, ['quantity' => 2] + $roomItem]])));
+check($r['items'][0]['ok'] && $r['total']['gross'] === 3 * $one['price']['gross'] && $r['total']['currency'] === $one['price']['currency'], "the room's total adds up its products");
+$r = $json($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => [$roomItem, ['product' => 'nothing']]])));
+check(!$r['items'][1]['ok'] && $r['total'] === null, 'an unknown product leaves the room without a total');
+check($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => array_fill(0, 51, $roomItem)]))->status === 422, 'at most 50 products in a room');
 
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.', 'sendQuotesAtOnce' => true]));
