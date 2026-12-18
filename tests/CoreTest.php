@@ -99,6 +99,10 @@ $exploded['combinations'][1]['explode'] = [['parts' => ['f9.0'], 'direction' => 
 $steps = Manifest::fromArray($exploded)->explode('c1');
 check(count($steps) === 2 && $steps[0]['direction'] === [0.0, 1.0, 0.0] && $steps[1]['rotate']['angle'] === 1.5, 'explode steps kept, malformed ones dropped');
 check(Manifest::fromArray($exploded)->explode('c2')[0]['parts'] === ['f9.0'], "a combination's own explode wins");
+$fromBom = [['parts' => ['f3.0'], 'direction' => [0, 0, 1], 'distance' => 0.1]];
+check(Manifest::fromArray($exploded)->explode('c1', $fromBom)[0]['parts'] === ['f3.0'], "bom.json's explode wins over the product's");
+check(Manifest::fromArray($exploded)->explode('c2', $fromBom)[0]['parts'] === ['f9.0'], "product.json's combination explode wins over bom.json's");
+check(count(Manifest::fromArray($exploded)->explode('c1', [])) === 2, "an empty bom.json explode keeps the product's");
 $c = new Configurator($m);
 $r = $c->check([]);
 check($r['ok'] && $r['key'] === 'c1', 'default combination is ok');

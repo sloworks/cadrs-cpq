@@ -113,6 +113,8 @@ $r = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_
 check($r['ok'] && $r['price']['net'] === 60400 && $r['price']['currency'] === 'EUR', 'price preview');
 check(str_ends_with($r['modelUrl'], '/combinations/1800_900_740_oak/model.glb') && $r['bom']['derived']['legs'] === 4
     && $r['bom']['bom'][0]['priceCode'] === 'TOP-OAK' && $r['bom']['partNumber'] === 'TBL-1800-900-740-OAK', 'model url and BOM from CADrs cells');
+check(array_column($r['explode'], 'parts') === [['top'], ['frame']] && $r['explode'][0]['distance'] === 0.35
+    && $r['explode'][1]['rotate']['angle'] === 0.5, "the combination's exploded view from its bom.json");
 $r = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => ['length' => 2200, 'width' => 900, 'top' => 'glass']])));
 check(!$r['ok'] && $r['messages'] === ['Glass tops are made up to 1800 mm.'], 'rule message on the public API');
 

@@ -155,7 +155,8 @@ Phase 0 measures the real sizes against this budget.
 
 ## Exploded view
 
-`explode` (top level, or on a combination to override it) is the exploded view CADrs publishes
+`explode` (top level, on a combination in product.json, or in the combination's bom.json; the
+combination's own in product.json wins, then bom.json's, then the top level) is the exploded view CADrs publishes
 from an assembly of the product's parts: steps of `parts` (GLB node `extras.partId`), an `order`,
 and either `direction` (unit vector) and `distance` (m) or `rotate: {point, axis, angle}` (m,
 radians), all in the GLB's frame (+Y up). The product page sends a combination's steps with its

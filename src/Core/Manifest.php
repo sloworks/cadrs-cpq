@@ -209,16 +209,17 @@ final class Manifest
     }
 
     /**
-     * The exploded view's steps for combination `$key` (its own, else the product's), keeping only
-     * well-formed ones: `parts` and either `direction` + `distance` or `rotate` (docs/package-format.md).
+     * The exploded view's steps for combination `$key` (its own in product.json, else `$bomSteps`
+     * from its bom.json, else the product's), keeping only well-formed ones: `parts` and either
+     * `direction` + `distance` or `rotate` (docs/package-format.md).
      *
      * @return list<array<string,mixed>>
      */
-    public function explode(?string $key): array
+    public function explode(?string $key, mixed $bomSteps = null): array
     {
-        $steps = $this->raw['explode'] ?? [];
+        $steps = is_array($bomSteps) && $bomSteps !== [] ? $bomSteps : ($this->raw['explode'] ?? []);
         foreach ($this->raw['combinations'] ?? [] as $c) {
-            if (($c['key'] ?? null) === $key && is_array($c['explode'] ?? null)) {
+            if (($c['key'] ?? null) === $key && is_array($c['explode'] ?? null) && $c['explode'] !== []) {
                 $steps = $c['explode'];
             }
         }

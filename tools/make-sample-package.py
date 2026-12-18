@@ -147,6 +147,11 @@ def build(length, width, height, top):
             row(legs, leg_ids, f"LEG-{height - t}", "Leg", "Steel"),
             row(1, ["frame"], f"FRAME-{length}-{width}", "Frame", "Steel"),
         ],
+        # The assembly's exploded view as CADrs writes it (metres, +Y up): the top lifts, then the frame turns up.
+        "explode": [
+            {"parts": ["top"], "order": 1, "direction": [0, 1, 0], "distance": 0.35},
+            {"parts": ["frame"], "order": 2, "rotate": {"point": [0, (height - t) / 1000, 0], "axis": [1, 0, 0], "angle": 0.5}},
+        ],
         # Viewer additions (docs/viewer.md) beside the pre-build's price properties.
         "parts": {
             "top": {"name": f"{label} top", "partNumber": f"TOP-{top.upper()}-{length}-{width}", "material": label, "mass": top_mass,
