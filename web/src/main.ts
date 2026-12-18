@@ -99,7 +99,7 @@ async function start(): Promise<void> {
         bomBox.replaceChildren();
         return;
       }
-      if (r.modelUrl) viewer.show(r.modelUrl).catch(() => (status.textContent = t('cfg.modelFailed')));
+      if (r.modelUrl) viewer.show(r.modelUrl, r.explode ?? []).catch(() => (status.textContent = t('cfg.modelFailed')));
       renderPrice(r);
       renderBom(r);
     } catch (e) {

@@ -6,7 +6,7 @@ import {
   bomCsv, checkManifest, combinationLabel, decodeView, encodeView, FormatError, modelPath, normaliseBom,
   type Manifest,
 } from '../src/format';
-import { angleAt, circleThrough, edgeChain, explodeOffsets, fitCircle } from '../src/geometry';
+import { angleAt, circleThrough, edgeChain, explodeMotions, explodeOffsets, fitCircle } from '../src/geometry';
 import { ZipSource } from '../src/source';
 import { Product } from '../src/product';
 
@@ -94,6 +94,19 @@ test('auto explode moves parts away from the centre; steps run in order', () => 
   assert.deepEqual(half.get('b')!.toArray(), [0, 0, 0]);
   const all = explodeOffsets(parts, new Vector3(), steps, 1);
   assert.deepEqual(all.get('a')!.toArray(), [2, 1, 0]);
+});
+
+test('a turn step turns its parts about its axis, and a later move goes on from there', () => {
+  const parts = [{ id: 'a', center: new Vector3(1, 0, 0) }];
+  const steps = [
+    { parts: ['a'], rotate: { point: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number], angle: Math.PI / 2 } },
+    { parts: ['a'], direction: [1, 0, 0] as [number, number, number], distance: 2 },
+  ];
+  const half = explodeMotions(parts, new Vector3(), steps, 0.5).get('a')!;
+  const p = new Vector3(1, 0, 0).applyMatrix4(half);
+  assert.ok(p.distanceTo(new Vector3(0, 1, 0)) < 1e-12, p.toArray().join());
+  const all = new Vector3(1, 0, 0).applyMatrix4(explodeMotions(parts, new Vector3(), steps, 1).get('a')!);
+  assert.ok(all.distanceTo(new Vector3(2, 1, 0)) < 1e-12, all.toArray().join());
 });
 
 /** Segments of a polygon approximating a circle, as edge line pairs. */

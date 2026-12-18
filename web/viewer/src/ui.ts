@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ViewerCore, type PictureOptions, type StandardView, type TreeNode } from './core';
-import { bomCsv, decodeView, encodeView, formatNumber, labelText, type Bom, type BomLine, type DrawingEntry, type PartInfo, type ViewState } from './format';
+import { bomCsv, decodeView, encodeView, formatNumber, labelText, type Bom, type BomLine, type DrawingEntry, type ExplodeStep, type PartInfo, type ViewState } from './format';
 import type { Notes } from './markup';
 import { Measure, type MeasureMode } from './measure';
 import { browserPlatform, type Platform } from './platform';
@@ -222,10 +222,11 @@ export class ViewerApp {
    * Shows a model the host fetched itself (the CPQ serves one GLB per combination). Camera,
    * section, selection and hidden parts carry over by part id, as with configurations.
    */
-  async showModel(glb: ArrayBuffer | Uint8Array, bom?: Bom): Promise<void> {
+  /** `explode`: the exploded view's steps, over the BOM's. */
+  async showModel(glb: ArrayBuffer | Uint8Array, bom?: Bom, explode?: ExplodeStep[]): Promise<void> {
     this.bom = bom ?? null;
     this.measure.hints = bom?.parts ?? {};
-    await this.core.load(glb, bom?.explode ?? []);
+    await this.core.load(glb, explode ?? bom?.explode ?? []);
     this.renderTree();
     this.renderBom();
     this.renderProperties();
