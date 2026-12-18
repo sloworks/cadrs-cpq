@@ -166,8 +166,10 @@ CREATE TABLE product_owners (
 );
 
 -- token_sha: sha256 of the session cookie's value.
+-- last_seen_at: the session's last request, for the idle sign-out (setting adminIdleMinutes).
 CREATE TABLE admin_sessions (
-  token_sha  CHAR(64)     NOT NULL PRIMARY KEY,
-  email      VARCHAR(255) NOT NULL,
-  expires_at VARCHAR(25)  NOT NULL
+  token_sha    CHAR(64)     NOT NULL PRIMARY KEY,
+  email        VARCHAR(255) NOT NULL,
+  expires_at   VARCHAR(25)  NOT NULL,
+  last_seen_at VARCHAR(25)  NULL
 );

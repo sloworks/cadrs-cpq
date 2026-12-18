@@ -99,7 +99,7 @@ final class App
         $this->labels = new LabelRepository($db);
         $this->options = new OptionRepository($db, $this->defaultLanguage);
         $this->settings = new SettingsRepository($db);
-        $this->auth = new AdminAuth($db);
+        $this->auth = new AdminAuth($db, fn (): int => $this->settings->idleSeconds());
         $this->owners = new ProductOwners($db);
         $this->categories = new CategoryRepository($db, $this->defaultLanguage);
         $this->quotes = new QuoteService($db, $files, $mailer, $this->settings, (string) ($config['baseUrl'] ?? ''));
@@ -422,7 +422,7 @@ final class App
         if ($method === 'GET' && $path === '/me') {
             $email = $this->auth->session($cookie);
             return Response::json(['signedIn' => $email !== null, 'email' => $email, 'super' => $email !== null && ($this->auth->user($email)['super'] ?? false),
-                'needsSetup' => !$this->auth->hasUsers(),
+                'needsSetup' => !$this->auth->hasUsers(), 'idleMinutes' => intdiv($this->settings->idleSeconds(), 60),
                 'priceListId' => (string) ($this->config['priceList'] ?? 'default'), 'languages' => I18n::LANGUAGES, 'defaultLanguage' => $this->defaultLanguage]);
         }
         if ($method !== 'POST') {

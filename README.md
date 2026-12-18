@@ -29,7 +29,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `tools/make-install-package.mjs` | Builds the pages and writes the full install zip for an empty hotel ([docs/deploy.md](docs/deploy.md#first-install)) |
 | `tools/upload-package.php` | Uploads a `.cadrs-product` file or folder: manifest first, then only the missing files |
 | `tools/dev-router.php` | Router for `php -S` in local runs |
-| `tests/` | `run.php` runs every `*Test.php` (`CoreTest`, `ApiTest`, `UsersTest`, `LanguageTest`, `ChairTest`) |
+| `tests/` | `run.php` runs every `*Test.php` (`CoreTest`, `ApiTest`, `UsersTest`, `IdleSignOutTest`, `LanguageTest`, `ChairTest`) |
 
 ## Run locally
 
@@ -68,7 +68,8 @@ commands), then:
    **Hidden** keeps an extra in the list but customers neither see it nor get it in quotes.
 4. **Settings**: seller details for the PDF, the order handler's email and its language (English
    or Finnish), validity, terms (with Finnish terms for Finnish quotes), the currency, and whether quotes go to
-   the customer at once or wait for the order handler (the default). Without an order handler email the
+   the customer at once or wait for the order handler (the default). **Sign-in** sets how many minutes
+   without activity sign an admin out (60 by default, 0 never; [docs/admin-users.md](docs/admin-users.md#sign-out-after-no-activity)). Without an order handler email the
    seller email gets the order handler's mails. The customer's PDF, email and accept page
    are in the language of the configurator page: Finnish or English.
 5. **Users**: a super admin (the first admin) adds users with a password, deactivates them, sets

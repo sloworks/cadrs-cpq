@@ -1,4 +1,4 @@
-import { call } from './api';
+import { ApiError, call } from './api';
 import { chooseLanguage, languageName, languageSwitch, t, useLanguage, type Key } from './i18n';
 import { fromFolder, fromZip, type PackageFiles } from './package-reader';
 
@@ -19,14 +19,25 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ..
 };
 const input = (attrs: Attrs = {}) => el('input', attrs) as HTMLInputElement;
 
-const admin = <T>(method: string, path: string, body?: unknown) =>
-  call<T>(`/api/admin${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-CPQ-Admin': '1' },
-    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-  });
+const admin = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+  try {
+    return await call<T>(`/api/admin${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-CPQ-Admin': '1' },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    });
+  } catch (e) {
+    // A 401 on /login or /setup is a wrong password, not an ended session.
+    if (e instanceof ApiError && e.status === 401 && me?.signedIn && path !== '/login' && path !== '/setup') signedOut(t('adm.sessionEnded'));
+    throw e;
+  }
+};
 
-interface Me { signedIn: boolean; email: string | null; super: boolean; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string }
+interface Me {
+  signedIn: boolean; email: string | null; super: boolean; needsSetup: boolean; priceListId: string; languages: string[]; defaultLanguage: string;
+  /** Settings › Sign-in: minutes without activity before sign-out, 0 for never. */
+  idleMinutes: number;
+}
 interface Quote {
   id: string; createdAt: string; status: 'requested' | 'sent' | 'accepted'; expired: boolean; productId: string; productName: string; quantity: number;
   customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
@@ -79,10 +90,54 @@ async function start(): Promise<void> {
   me = await call<Me>('/api/admin/me');
   if (!me.signedIn) return signInPage();
   window.addEventListener('hashchange', route);
+  watchIdle();
   route();
 }
 
-function signInPage(): void {
+/** Shows the sign-in page in place of the admin pages, with why. */
+function signedOut(why: string): void {
+  if (!me.signedIn) return;
+  me.signedIn = false;
+  window.removeEventListener('hashchange', route);
+  signInPage(why);
+}
+
+// Last input in any of this browser's admin tabs, so a tab left open does not sign out one in use.
+const ACTIVITY_KEY = 'cpq-admin-activity';
+const lastActivity = (): number => { try { return Number(localStorage.getItem(ACTIVITY_KEY)) || 0; } catch { return 0; } };
+
+/**
+ * Signs out after me.idleMinutes without input; the server also ends a session after that long without
+ * requests, so input pings it while nothing is saved.
+ */
+function watchIdle(): void {
+  const limit = me.idleMinutes * 60_000;
+  if (!(limit > 0)) return;
+  let mine = Date.now();
+  let pinged = Date.now();
+  const mark = () => {
+    const now = Date.now();
+    if (now - mine < 1000) return;
+    mine = now;
+    try { localStorage.setItem(ACTIVITY_KEY, String(now)); } catch { /* private mode: this tab's own time still counts */ }
+    if (now - pinged >= Math.min(60_000, limit / 10)) {
+      pinged = now;
+      call<Me>('/api/admin/me').then((m) => { if (!m.signedIn) signedOut(t('adm.sessionEnded')); }).catch(() => {});
+    }
+  };
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(type, mark, { capture: true, passive: true });
+  try { localStorage.setItem(ACTIVITY_KEY, String(mine)); } catch { /* see mark */ }
+  const check = () => {
+    if (!me.signedIn) return;
+    const left = Math.max(mine, lastActivity()) + limit - Date.now();
+    if (left > 0) { setTimeout(check, Math.min(left + 250, 60_000)); return; }
+    admin('POST', '/logout').catch(() => {});
+    signedOut(t('adm.idleSignedOut', { minutes: me.idleMinutes }));
+  };
+  setTimeout(check, Math.min(limit, 60_000));
+}
+
+function signInPage(notice?: string): void {
   const email = input({ type: 'email', autocomplete: 'username', required: true });
   const password = input({ type: 'password', autocomplete: me.needsSetup ? 'new-password' : 'current-password', required: true, minlength: '12' });
   const token = input({ type: 'password', autocomplete: 'off', required: true });
@@ -101,6 +156,7 @@ function signInPage(): void {
     } catch (e) { flash(form, (e as Error).message); }
   });
   root.replaceChildren(form);
+  if (notice) flash(form, notice);
 }
 
 const pages: Record<string, [Key, (main: HTMLElement) => Promise<void>]> = {
@@ -821,6 +877,8 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     el('h2', {}, t('adm.pricesHeading')),
     field('currency', t('adm.currency'), { maxlength: '3', size: '4', pattern: '[A-Za-z]{3}', required: true }),
     el('p', { class: 'hint' }, t('adm.currencyHint')),
+    el('h2', {}, t('adm.signInHeading')),
+    field('adminIdleMinutes', t('adm.idleMinutes'), { type: 'number', min: '0', max: '480' }),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveSettings'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();

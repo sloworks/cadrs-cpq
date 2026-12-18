@@ -235,6 +235,10 @@ export const fi: Messages = {
   'adm.termsIn': 'Ehdot tarjouksissa, joiden kieli on {language} (tyhjä: yllä olevat ehdot)',
   'adm.saveSettings': 'Tallenna asetukset',
   'adm.settingsSaved': 'Asetukset tallennettu.',
+  'adm.signInHeading': 'Kirjautuminen',
+  'adm.idleMinutes': 'Kirjaa ulos, kun mitään ei ole tehty näin moneen minuuttiin (0: ei koskaan)',
+  'adm.idleSignedOut': 'Sinut kirjattiin ulos: ei toimintaa {minutes} min aikana.',
+  'adm.sessionEnded': 'Istunto on päättynyt. Kirjaudu uudelleen.',
 
   // Users and product owners (docs/admin-users.md)
   'adm.users': 'Käyttäjät',
