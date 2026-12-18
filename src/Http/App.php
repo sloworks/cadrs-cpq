@@ -322,6 +322,7 @@ final class App
         $result['bom'] = $bom;
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
+        $result['explode'] = $m->explode($result['key']);
         $pl = $this->priceList($lang, $m->id());
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));

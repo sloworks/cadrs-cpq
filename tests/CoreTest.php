@@ -87,6 +87,18 @@ $m = Manifest::fromArray($manifest);
 check($m->builtKeys() === ['c1', 'c2', 'c3'], 'built keys: combinations with a model file');
 check($m->defaults() === ['in-length' => 1600.0, 'in-height' => 740.0, 'in-top' => 'r-oak'], 'defaults');
 check($m->id() === 'table-basic' && strlen($m->version()) === 16, 'product id is the studio id, version a content hash');
+check($m->explode('c1') === [], 'no exploded view');
+$exploded = $manifest;
+$exploded['explode'] = [
+    ['parts' => ['f1.0'], 'order' => 0, 'direction' => [0, 1, 0], 'distance' => 0.1],
+    ['parts' => ['f2.0'], 'order' => 1, 'rotate' => ['point' => [0, 0, 0], 'axis' => [0, 0, 1], 'angle' => 1.5]],
+    ['parts' => ['f3.0'], 'direction' => [0, 1]],
+    ['parts' => [], 'direction' => [0, 1, 0], 'distance' => 1],
+];
+$exploded['combinations'][1]['explode'] = [['parts' => ['f9.0'], 'direction' => [1, 0, 0], 'distance' => 0.2]];
+$steps = Manifest::fromArray($exploded)->explode('c1');
+check(count($steps) === 2 && $steps[0]['direction'] === [0.0, 1.0, 0.0] && $steps[1]['rotate']['angle'] === 1.5, 'explode steps kept, malformed ones dropped');
+check(Manifest::fromArray($exploded)->explode('c2')[0]['parts'] === ['f9.0'], "a combination's own explode wins");
 $c = new Configurator($m);
 $r = $c->check([]);
 check($r['ok'] && $r['key'] === 'c1', 'default combination is ok');

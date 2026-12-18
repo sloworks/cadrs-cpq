@@ -20,7 +20,7 @@ CPQ's wrapper.
 | `controls.ts` | Mouse, wheel, touchpad and touch navigation, as CADrs's 3D view |
 | `section.ts` | Up to three cutting planes with caps in each part's colour (stencil) |
 | `measure.ts` | Distance, edge length/radius/diameter, angle, minimum distance between parts |
-| `geometry.ts` | Pure maths: explode offsets, edge chains, circle fit |
+| `geometry.ts` | Pure maths: explode motions, edge chains, circle fit |
 | `notes.ts` | The notes file: types, checks, merge, version and part prints. Pure data |
 | `markup.ts` | Notes panel, pins, arrows, text and freehand on the 3D view and on sheets. Standalone only |
 | `drawings.ts` | Drawing sheets: PDF (pdf.js) and DXF, each loaded only when such a drawing opens. Standalone only |
@@ -71,7 +71,7 @@ GLB. CADrs writes none of them yet: they are on CADrs's `docs/work/cpq.md`.
 | combination | `label` | Name in the configuration list (else built from the input values) |
 | BOM row | `parts: [partId]` | Row ↔ parts selection (else matched by name) |
 | combination or `bom.json` | `parts: {partId: {name, partNumber, material, mass, volume, properties, circles}}` | Properties panel; `circles` (`center`, `normal`, `radius`) make hole measures exact |
-| combination, `bom.json` or manifest | `explode: [{parts, direction, distance, order}]` | Designed explode steps (else automatic from the centre) |
+| combination, `bom.json` or manifest | `explode: [{parts, direction, distance, order}]`, or `rotate: {point, axis, angle}` in place of `direction` and `distance` | Designed explode steps (else automatic from the centre); groups by `order` play in turn, each from where the earlier left its parts |
 | manifest | `namedViews: [{name, camera: {position, target, up, projection, height}, hidden, isolated, section: [{normal, offset, flip}], explode, configuration}]` | Views from the file |
 | manifest | `drawings: [{name, file, label}]` | Drawings list; a ZIP's `drawings/*.pdf` and `*.dxf` show up without it |
 

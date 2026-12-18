@@ -1,32 +1,57 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Matrix4, Vector3 } from 'three';
 import type { ExplodeStep } from './format';
 
-/**
- * Each part's offset from its assembled place at explode position `t` (0..1), in model
- * coordinates. With no steps, parts move away from the assembly's centre by `AUTO` times their distance from it.
- */
+/** With no steps, parts move away from the assembly's centre by `AUTO` times their distance from it. */
 export const AUTO = 0.6;
 
-export function explodeOffsets(
+/**
+ * Each part's motion from its assembled place at explode position `t` (0..1), in model
+ * coordinates: the step groups play one after another, a later group moving parts on from where
+ * the earlier ones left them.
+ */
+export function explodeMotions(
   parts: { id: string; center: Vector3 }[], assemblyCenter: Vector3, steps: ExplodeStep[], t: number,
-): Map<string, Vector3> {
-  const out = new Map<string, Vector3>();
-  for (const p of parts) out.set(p.id, new Vector3());
+): Map<string, Matrix4> {
+  const out = new Map<string, Matrix4>();
+  for (const p of parts) out.set(p.id, new Matrix4());
   if (t <= 0) return out;
   if (!steps.length) {
-    for (const p of parts) out.get(p.id)!.copy(p.center).sub(assemblyCenter).multiplyScalar(t * AUTO);
+    for (const p of parts) {
+      const d = p.center.clone().sub(assemblyCenter).multiplyScalar(t * AUTO);
+      out.get(p.id)!.makeTranslation(d.x, d.y, d.z);
+    }
     return out;
   }
   const orders = [...new Set(steps.map((s, i) => s.order ?? i))].sort((a, b) => a - b);
   const s = t * orders.length;
-  steps.forEach((step, i) => {
-    const g = orders.indexOf(step.order ?? i);
+  const played = steps.map((step, i) => ({ step, i, g: orders.indexOf(step.order ?? i) })).sort((a, b) => a.g - b.g || a.i - b.i);
+  for (const { step, g } of played) {
     const progress = Math.min(Math.max(s - g, 0), 1);
-    if (!progress) return;
-    const d = new Vector3(...step.direction).normalize().multiplyScalar(step.distance * progress);
-    for (const id of step.parts) out.get(id)?.add(d);
-  });
+    if (!progress) continue;
+    const m = stepMatrix(step, progress);
+    for (const id of step.parts) out.get(id)?.premultiply(m);
+  }
   return out;
+}
+
+function stepMatrix(step: ExplodeStep, k: number): Matrix4 {
+  if (step.rotate) {
+    const p = new Vector3(...step.rotate.point);
+    const axis = new Vector3(...step.rotate.axis).normalize();
+    return new Matrix4().makeTranslation(p.x, p.y, p.z)
+      .multiply(new Matrix4().makeRotationAxis(axis, step.rotate.angle * k))
+      .multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+  }
+  const d = new Vector3(...(step.direction ?? [0, 0, 0])).normalize().multiplyScalar((step.distance ?? 0) * k);
+  return new Matrix4().makeTranslation(d.x, d.y, d.z);
+}
+
+/** Where each part's centre moves by [`explodeMotions`]. */
+export function explodeOffsets(
+  parts: { id: string; center: Vector3 }[], assemblyCenter: Vector3, steps: ExplodeStep[], t: number,
+): Map<string, Vector3> {
+  const motions = explodeMotions(parts, assemblyCenter, steps, t);
+  return new Map(parts.map((p) => [p.id, p.center.clone().applyMatrix4(motions.get(p.id)!).sub(p.center)]));
 }
 
 export interface Chain {
