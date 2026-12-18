@@ -27,7 +27,11 @@ export interface ProductConfig {
   currency: string | null;
   /** Commercial options (delivery, assembly); amount in minor units per product; `always` ones are in every quote. */
   options: { code: string; label: string; amount: number; always: boolean }[];
+  /** The room's starting colours when Settings offers the room, else null (docs/room.md). */
+  room?: { floorColor: string; wallColor: string } | null;
 }
+/** A combination's floor plane in its GLB's frame (docs/room.md). */
+export interface Floor { origin: [number, number, number]; normal: [number, number, number]; xAxis: [number, number, number] }
 export interface BomRow { partNumber?: string | null; name?: string; description?: string; quantity?: number; material?: string; areaM2?: number }
 export interface Price {
   currency: string; net: number; discount: number; vat: number; gross: number; missing: string[];
@@ -41,6 +45,7 @@ export interface CheckResult {
   modelUrl?: string | null; price?: Price; extras?: string[];
   /** The exploded view's steps for this model, empty without one. */
   explode?: ExplodeStep[];
+  floor?: Floor | null;
 }
 export type Values = Record<string, number | string | boolean>;
 
@@ -79,6 +84,14 @@ export const api = {
   check: (id: string, values: Values, quantity: number, extras: string[]) =>
     call<CheckResult>(`/api/products/${encodeURIComponent(id)}/check`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, quantity, extras }),
+    }),
+  roomCheck: (items: { product: string; values: Values; quantity: number; extras: string[] }[]) =>
+    call<{ items: { product: string; ok: boolean; messages: string[]; price: Price | null }[]; total: { currency: string; net: number; discount: number; vat: number; gross: number } | null }>('/api/room/check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }),
+    }),
+  roomQuote: (body: { room: unknown; items: unknown[]; name: string; email: string; note: string; language: string; image: string | null }) =>
+    call<{ id: string; status: 'requested' | 'sent'; validUntil: string; price: Price }>('/api/room/quotes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
   quote: (id: string, body: { values: Values; quantity: number; extras: string[]; name: string; email: string; note: string; language: string; image: string | null }) =>
     call<{ id: string; status: 'requested' | 'sent'; validUntil: string; price: Price }>(`/api/products/${encodeURIComponent(id)}/quotes`, {

@@ -26,6 +26,10 @@ final class SettingsRepository
         'quoteTerms' => '',
         // Minutes without activity before an admin is signed out; "0" or "" never.
         'adminIdleMinutes' => '60',
+        // "1": the product page offers the room (docs/room.md).
+        'roomEnabled' => '0',
+        'roomFloorColor' => '#d9d3c7',
+        'roomWallColor' => '#efede8',
     ];
 
     /** Longest idle limit: a session ends after AdminAuth's 8 hours anyway. */
@@ -74,6 +78,13 @@ final class SettingsRepository
         return 60 * (int) ($v === false ? self::DEFAULTS['adminIdleMinutes'] : $v);
     }
 
+    /** The room's starting colours when the product page offers the room, else null. @return array{floorColor:string,wallColor:string}|null */
+    public function room(): ?array
+    {
+        $s = $this->all();
+        return $s['roomEnabled'] === '1' ? ['floorColor' => $s['roomFloorColor'], 'wallColor' => $s['roomWallColor']] : null;
+    }
+
     /** @param array<string,mixed> $values only known names are saved */
     public function save(array $values): void
     {
@@ -88,6 +99,11 @@ final class SettingsRepository
         if (isset($values['adminIdleMinutes']) && trim((string) $values['adminIdleMinutes']) !== ''
             && (!ctype_digit(trim((string) $values['adminIdleMinutes'])) || (int) $values['adminIdleMinutes'] > self::MAX_IDLE_MINUTES)) {
             throw new UserError('err.idleMinutes', ['max' => self::MAX_IDLE_MINUTES]);
+        }
+        foreach (['roomFloorColor', 'roomWallColor'] as $k) {
+            if (isset($values[$k]) && !preg_match('/^#[0-9a-fA-F]{6}$/', trim((string) $values[$k]))) {
+                throw new UserError('err.roomColor');
+            }
         }
         if (isset($values['orderHandlerLanguage']) && !in_array($values['orderHandlerLanguage'], I18n::LANGUAGES, true)) {
             throw new UserError('err.handlerLanguage', ['list' => implode(', ', I18n::LANGUAGES)]);

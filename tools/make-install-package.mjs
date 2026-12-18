@@ -73,6 +73,10 @@ document-root/           -> public_html/cpq/   (the subdomain's document root; c
 database/schema.sql      -> phpMyAdmin, the new empty cpq database, Import (or SQL tab): run it once.
    It makes every table at today's version; do NOT run the db/updates files or an update package's SQL after it.
 
+Then open admin.html, create the first admin with the token, fill in Settings and Prices and upload a product.
+Admin > Settings > Room turns on the room on the product page (off by default); products stand on their
+"cpq-floor-plane" from CADrs, or on the lowest point of their box without one.
+
 The package holds no passwords, token or hash: those go only into config/config.php on the hotel.
 `));
 

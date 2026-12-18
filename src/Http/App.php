@@ -8,6 +8,7 @@ use Cpq\Core\Configurator;
 use Cpq\Core\I18n;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
+use Cpq\Core\RoomQuote;
 use Cpq\Core\UserError;
 use Cpq\Infra\Access;
 use Cpq\Infra\AdminAuth;
@@ -31,11 +32,13 @@ use Cpq\Infra\UploadError;
  *
  * Public:
  *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only (a version in use, not unpublished)
- *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
- *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
+ *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version; room: starting colours, or null when the room is off
+ *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview, explode, floor
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
  *   POST /api/products/{id}/quotes                  {values, quantity, extras?, name, email, note?, language, image?} -> stored quote
- *   GET  /api/quotes/{id}?t=<secret>                the customer's quote, from the link in their email
+ *   POST /api/room/check                            {items: [{product, values, quantity?, extras?}]} -> each item's ok, messages and price, and the room's total (docs/room.md)
+ *   POST /api/room/quotes                           {room, items: [{product, values, quantity?, extras?, x, z, rotation}], name, email, note?, language, image?} -> stored room quote
+ *   GET  /api/quotes/{id}?t=<secret>                the customer's quote, from the link in their email; a room quote's layout in room
  *   GET  /api/quotes/{id}/pdf?t=<secret>
  *   POST /api/quotes/{id}/accept                    {t}
  * Admin sign-in (no session needed):
@@ -135,6 +138,12 @@ final class App
             }
             if ($method === 'GET' && $path === '/api/products') {
                 return Response::json($this->publishedProducts($this->t->language));
+            }
+            if ($method === 'POST' && $path === '/api/room/quotes') {
+                return $this->createRoomQuote($this->jsonBody($body));
+            }
+            if ($method === 'POST' && $path === '/api/room/check') {
+                return Response::json($this->roomCheck($this->jsonBody($body), $this->t->language));
             }
             if (preg_match('#^/api/products/([A-Za-z0-9._-]+)(/.*)?$#', $path, $m)) {
                 return $this->product($method, $m[1], $m[2] ?? '', $query, $body, $headers);
@@ -256,6 +265,7 @@ final class App
             'currency' => $this->priceList($lang)['currency'] ?? null,
             'options' => $this->offeredOptions($m->id(), $lang),
             'languages' => I18n::LANGUAGES,
+            'room' => $this->settings->room(),
         ];
     }
 
@@ -325,6 +335,7 @@ final class App
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
         $result['explode'] = $m->explode($result['key'], $raw['explode'] ?? null);
+        $result['floor'] = $m->floor($result['key'], $raw['floor'] ?? null);
         $pl = $this->priceList($lang, $m->id());
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));
@@ -337,6 +348,49 @@ final class App
             );
         }
         return $result;
+    }
+
+    /** Most products one room check prices. */
+    public const ROOM_MAX_ITEMS = 50;
+
+    /**
+     * Each item checked and priced as a single product is, and the room's total: the sum of the
+     * items' prices, null when any item is refused or has no price.
+     *
+     * @param array<string,mixed> $req
+     * @return array{items:list<array<string,mixed>>,total:?array<string,mixed>}
+     */
+    private function roomCheck(array $req, string $lang): array
+    {
+        $items = $req['items'] ?? null;
+        if (!is_array($items) || !array_is_list($items) || count($items) > self::ROOM_MAX_ITEMS) {
+            throw new UserError('err.roomItems', ['max' => self::ROOM_MAX_ITEMS]);
+        }
+        $manifests = [];
+        $out = [];
+        $total = ['currency' => null, 'net' => 0, 'discount' => 0, 'vat' => 0, 'gross' => 0];
+        $complete = true;
+        foreach ($items as $item) {
+            $id = is_array($item) ? (string) ($item['product'] ?? '') : '';
+            $m = $manifests[$id] ??= ($id === '' ? null : $this->packages->publishedManifest($id, true));
+            if ($m === null) {
+                $out[] = ['product' => $id, 'ok' => false, 'messages' => [$this->t->t('err.noProduct')], 'price' => null];
+                $complete = false;
+                continue;
+            }
+            $r = $this->check($m, $item, $lang);
+            $price = $r['price'] ?? null;
+            $out[] = ['product' => $id, 'ok' => $r['ok'], 'messages' => $r['messages'] ?? [], 'price' => $price];
+            if (!$r['ok'] || $price === null || ($total['currency'] !== null && $total['currency'] !== $price['currency'])) {
+                $complete = false;
+                continue;
+            }
+            $total['currency'] = $price['currency'];
+            foreach (['net', 'discount', 'vat', 'gross'] as $k) {
+                $total[$k] += $price[$k];
+            }
+        }
+        return ['items' => $out, 'total' => $complete && $out !== [] ? $total : null];
     }
 
     /** @param array<string,mixed> $req */
@@ -365,6 +419,62 @@ final class App
             'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')),
         ]);
         return Response::json($created + ['price' => $checked['price']], 201);
+    }
+
+    /**
+     * A quote for every product in a room: each checked and priced as a single product, merged into
+     * one quote of quantity 1 with the layout beside it (docs/room.md).
+     *
+     * @param array<string,mixed> $req
+     */
+    private function createRoomQuote(array $req): Response
+    {
+        $name = trim((string) ($req['name'] ?? ''));
+        $email = trim((string) ($req['email'] ?? ''));
+        $lang = I18n::supported((string) ($req['language'] ?? $this->t->language));
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $this->error('err.nameEmail', 422);
+        }
+        $items = $req['items'] ?? null;
+        if (!is_array($items) || !array_is_list($items) || $items === [] || count($items) > self::ROOM_MAX_ITEMS) {
+            throw new UserError('err.roomItems', ['max' => self::ROOM_MAX_ITEMS]);
+        }
+        $room = RoomQuote::room($req['room'] ?? null);
+        $num = fn ($v) => is_int($v) || is_float($v) ? (float) $v : 0.0;
+        $rows = [];
+        foreach ($items as $i => $item) {
+            $m = is_array($item) ? $this->packages->publishedManifest((string) ($item['product'] ?? ''), true) : null;
+            if ($m === null) {
+                throw new UserError('err.noProduct');
+            }
+            $checked = $this->check($m, $item, $lang);
+            $productName = (string) $this->publicConfig($m, $lang)['product']['name'];
+            if (!$checked['ok'] || !isset($checked['price'])) {
+                return Response::json(['error' => $this->t->t('err.cannotQuote'), 'messages' => array_map(fn ($msg) => "$productName: $msg", $checked['messages'] ?? [])], 422);
+            }
+            $rows[] = [
+                'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '', 'values' => $checked['values'],
+                'extras' => $checked['extras'], 'quantity' => max(1, min(100000, (int) ($item['quantity'] ?? 1))), 'name' => $productName,
+                'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values'], $lang), 'price' => $checked['price'],
+                'x' => $num($item['x'] ?? 0), 'z' => $num($item['z'] ?? 0), 'rotation' => $num($item['rotation'] ?? 0),
+            ];
+        }
+        $price = RoomQuote::price($rows);
+        $layout = ['format' => 'cpq-room', 'version' => 1, 'room' => $room, 'items' => array_map(fn ($r, $i) => [
+            'id' => 'i' . ($i + 1), 'product' => $r['productId'], 'version' => $r['version'], 'values' => $r['values'],
+            'quantity' => $r['quantity'], 'extras' => $r['extras'], 'x' => $r['x'], 'z' => $r['z'], 'rotation' => $r['rotation'],
+        ], $rows, array_keys($rows))];
+        $first = $rows[0];
+        $created = $this->quotes->create([
+            'productId' => $first['productId'], 'version' => $first['version'], 'key' => $first['key'],
+            'values' => $first['values'], 'extras' => $first['extras'], 'quantity' => 1,
+            'name' => mb_substr($name, 0, 255), 'email' => $email, 'note' => mb_substr(trim((string) ($req['note'] ?? '')), 0, 4000),
+            'language' => $lang, 'priceListId' => (string) ($this->config['priceList'] ?? 'default'),
+            'price' => $price, 'productName' => (new I18n($lang))->t('roomName', ['count' => array_sum(array_column($rows, 'quantity'))]),
+            'partNumber' => null, 'options' => RoomQuote::options($rows),
+            'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')), 'room' => $layout, 'items' => $rows,
+        ]);
+        return Response::json($created + ['price' => $price], 201);
     }
 
     /** A gzip copy of a stored file, written beside it on first use: the hotel compresses neither PHP output nor .glb. */

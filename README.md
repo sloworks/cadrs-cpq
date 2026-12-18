@@ -20,7 +20,7 @@ customer accepts it online from the link in the email, or replies to the order h
 | `src/bootstrap.php` | Class autoloader (no Composer) |
 | `config/config.example.php` | Settings to copy to `config/config.php`: database, storage folder, admin token hash, base URL, mail |
 | `public/` | Web root: `index.html` (configurator: category tabs and their published products, or `data-product` on `<main>` pins one), `admin.html`, `quote.html` (customer's accept page), `viewer.html` (standalone viewer), `api.php`, `.htaccess`, `assets/` (`style.css`; `app.js`, `admin.js`, `quote.js`, `viewer*.js`, `viewer.css`, `pdf.worker.min.mjs` are built) |
-| `web/src/` | Page sources (TypeScript), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` the product page's 3D view on the CADrs viewer, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `api.ts` |
+| `web/src/` | Page sources (TypeScript), built with esbuild: `main.ts` configurator, `admin.ts`, `quote.ts`, `viewer.ts` the product page's 3D view on the CADrs viewer, `package-reader.ts` reads a package folder or `.cadrs-product` in the browser, `room.ts` and `room-layout.ts` the room ([docs/room.md](docs/room.md)), `api.ts` |
 | `web/viewer/` | The CADrs viewer, shared by the product page and the standalone `public/viewer.html` ([docs/viewer.md](docs/viewer.md)); its own words in `web/viewer/src/i18n/` |
 | `db/schema.sql` | Tables, for MySQL/MariaDB (and SQLite in tests) |
 | `db/updates/` | Statements to run once on a database made before a change to `schema.sql` |

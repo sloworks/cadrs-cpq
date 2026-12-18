@@ -879,6 +879,11 @@ async function settingsPage(main: HTMLElement): Promise<void> {
     el('p', { class: 'hint' }, t('adm.currencyHint')),
     el('h2', {}, t('adm.signInHeading')),
     field('adminIdleMinutes', t('adm.idleMinutes'), { type: 'number', min: '0', max: '480' }),
+    el('h2', {}, t('adm.roomHeading')),
+    el('label', { class: 'check' }, input({ type: 'checkbox', name: 'roomEnabled', checked: s.roomEnabled === '1' }), ` ${t('adm.roomEnabled')}`),
+    field('roomFloorColor', t('adm.roomFloorColor'), { type: 'color' }),
+    field('roomWallColor', t('adm.roomWallColor'), { type: 'color' }),
+    el('p', { class: 'hint' }, t('adm.roomHint')),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveSettings'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();

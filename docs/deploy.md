@@ -82,7 +82,8 @@ A fresh install, on an empty database and empty folders, goes up as one **instal
 5. Run the checks under **Check it**.
 6. Open `https://cpq.sloworks.fi/admin.html`, create the first admin with the token (a super
    admin, [admin-users.md](admin-users.md)), then fill in **Settings** and **Prices**, upload a
-   product under **Products**, and add the other admins under **Users**.
+   product under **Products**, and add the other admins under **Users**. **Settings › Room** turns
+   on the room on the product page ([Room mode](#room-mode)).
 
 Without Node on your computer, the same layout by hand: `src/`, `config/config.example.php` and an
 empty `storage/` to the app folder, the contents of `public/` (after a build elsewhere) to the
@@ -189,5 +190,34 @@ where each part goes): `app-folder/src/`, `document-root/assets/` and the `.html
 `src/`. An update package never holds `api.php`, `.htaccess`, `config/config.php` or `storage/`:
 leave those on the hotel as they are.
 
+`db/updates/2026-12-16-all-since-hotel-install.sql` is that cumulative SQL as the latest update
+package carries it. Its steps so far:
+
+| Step | Since | What |
+| --- | --- | --- |
+| 1-4 | 2026-12-14/16 | admin users and owners, always-included extras, labels per language, price lines per product |
+| 5 | 2026-12-16 | categories |
+| 6 | 2026-12-17 | quotes wait for the order handler by default |
+| 7 | 2026-12-18 | unpublished products, hidden extras, discounts per product or category |
+| 8 | 2026-12-18b | idle sign-out: the sessions' last activity |
+| 9 | 2026-12-18e | room quotes: `quotes.room_json` and the `quote_items` table |
+
+Each update package also bumps the `?v=` on the pages' scripts and styles, so browsers fetch the new
+ones; a page still acting old after an update wants a hard refresh (Ctrl+F5).
+
 A change to `db/schema.sql` comes with a dated file in `db/updates/` holding the same change for an
 existing database; `schema.sql` itself is for an empty database only.
+
+## Room mode
+
+**Settings › Room** turns on the room on the product page (off by default) and sets the floor and
+wall colours a new room starts with; nothing else needs configuring. With it on, customers open a
+room from the 3D view, place, move and turn several products in it, and ask for one quote for the
+whole room, with a picture of it; the quote page's **Open the room in 3D** opens that room again.
+[room.md](room.md) has the details.
+
+The room stands each product on the plane named `cpq-floor-plane` in its CADrs model, which
+**Publish product package…** writes into the package; CADrs warns at publishing when the model has
+none, and the room then stands the product on the lowest point of its box. A product that faces the
+wrong way or floats in the room wants that plane added or turned in CADrs and the package published
+again ([package-format.md](package-format.md#floor-plane-room-mode)).
