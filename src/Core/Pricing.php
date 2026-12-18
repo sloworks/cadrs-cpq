@@ -10,6 +10,7 @@ namespace Cpq\Core;
  * commercial option (delivery, assembly). Units:
  *   each : amount × BOM quantity
  *   m2   : amount × areaM2 × BOM quantity (for example an oak top priced per m²)
+ *   m    : amount × lengthM × BOM quantity (for example a leg or rail priced per metre)
  *   fixed: amount once per configured product, whatever the quantity in the BOM
  *
  * The server always recalculates on a quote request; the browser's figure is a preview.
@@ -38,7 +39,7 @@ final class Pricing
         $lines = [];
         $missing = [];
 
-        $add = function (string $code, float $qty, float $area) use (&$lines, &$missing): void {
+        $add = function (string $code, float $qty, float $area, float $length = 0) use (&$lines, &$missing): void {
             $p = $this->priceLines[$code] ?? null;
             if ($p === null) {
                 $missing[] = $code;
@@ -47,6 +48,7 @@ final class Pricing
             $unit = $p['unit'] ?? 'each';
             $factor = match ($unit) {
                 'm2' => $area * $qty,
+                'm' => $length * $qty,
                 'fixed' => 1.0,
                 default => $qty,
             };
@@ -69,7 +71,7 @@ final class Pricing
             if ($code === '') {
                 continue;
             }
-            $add($code, (float) ($row['quantity'] ?? 1), (float) ($row['areaM2'] ?? 0));
+            $add($code, (float) ($row['quantity'] ?? 1), (float) ($row['areaM2'] ?? 0), (float) ($row['lengthM'] ?? 0));
         }
         foreach ($extraCodes as $code) {
             $add($code, 1, 0);

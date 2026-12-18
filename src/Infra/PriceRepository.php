@@ -127,7 +127,7 @@ final class PriceRepository
                     throw $code === '' ? new UserError('err.lineNoCode') : new UserError('err.codeTwice', ['code' => $code]);
                 }
                 $seen[$product][$code] = true;
-                if (!in_array($unit, ['each', 'm2', 'fixed'], true)) {
+                if (!in_array($unit, ['each', 'm2', 'm', 'fixed'], true)) {
                     throw new UserError('err.unit', ['unit' => (string) $unit]);
                 }
                 if ($vat < 0 || $vat > 100) {

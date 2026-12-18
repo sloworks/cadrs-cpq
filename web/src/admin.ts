@@ -43,7 +43,7 @@ interface Quote {
   customerName: string; customerEmail: string; note: string | null; language: string; currency: string; gross: number; missing: string[];
   validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; canEdit: boolean;
 }
-type Unit = 'each' | 'm2' | 'fixed' | 'order';
+type Unit = 'each' | 'm2' | 'm' | 'fixed' | 'order';
 interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number }
 interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number; discounts?: { label: string | null; percent?: number; amount: number }[] }
 interface QuoteDetail {
@@ -57,7 +57,7 @@ interface Category { id: string; label: string; labels: Labels; products: string
 interface Product { id: string; name: string; published: string | null; hidden: boolean; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
-interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
+interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'm' | 'fixed'; vatPercent: number; editable?: boolean }
 interface Discount { productId?: string | null; categoryId?: string | null; label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
 interface PriceList { id: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean; products?: { id: string; name: string; codes: string[] }[] }
 interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; hidden?: boolean; editable?: boolean }
@@ -267,7 +267,7 @@ function remembered(key: string, summary: HTMLElement, ...body: (Node | string)[
 /** Table header cells; '' is an empty one. */
 const heads = (...keys: (Key | '')[]) => keys.map((k) => el('th', {}, k === '' ? '' : t(k)));
 
-const UNITS: [Unit, Key][] = [['each', 'adm.unitEachProduct'], ['m2', 'adm.unitM2Product'], ['fixed', 'adm.unitOnceProduct'], ['order', 'adm.unitOnceOrder']];
+const UNITS: [Unit, Key][] = [['each', 'adm.unitEachProduct'], ['m2', 'adm.unitM2Product'], ['m', 'adm.unitMProduct'], ['fixed', 'adm.unitOnceProduct'], ['order', 'adm.unitOnceOrder']];
 
 /** The browser's figures are a preview; the server prices the saved quote again. */
 function previewTotals(lines: QuoteLine[], quantity: number, discount: number): { net: number; discount: number; vat: number; gross: number } {
@@ -659,7 +659,7 @@ async function pricesPage(main: HTMLElement): Promise<void> {
   const extraCodes = new Set(extras.map((x) => x.code));
 
   const lineRow = (body: HTMLTableSectionElement, l: Partial<PriceLine> = {}) => {
-    const units: [string, Key][] = [['each', 'adm.unitEach'], ['m2', 'adm.unitM2'], ['fixed', 'adm.unitOnceProduct']];
+    const units: [string, Key][] = [['each', 'adm.unitEach'], ['m2', 'adm.unitM2'], ['m', 'adm.unitM'], ['fixed', 'adm.unitOnceProduct']];
     const unit = el('select', {}, ...units.map(([v, k]) => el('option', { value: v }, t(k)))) as HTMLSelectElement;
     unit.value = l.unit ?? 'each';
     const tr = el('tr', {},

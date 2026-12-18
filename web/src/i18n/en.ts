@@ -109,6 +109,7 @@ export const en = {
 
   'adm.unitEachProduct': 'pcs per product',
   'adm.unitM2Product': 'm² per product',
+  'adm.unitMProduct': 'm per product',
   'adm.unitOnceProduct': 'once per product',
   'adm.unitOnceOrder': 'once per order',
   'adm.acceptedLocked': 'The customer accepted this quote on {date}; it cannot be changed.',
@@ -204,6 +205,7 @@ export const en = {
   'adm.label': 'Label',
   'adm.unitEach': 'each',
   'adm.unitM2': 'per m²',
+  'adm.unitM': 'per m',
   'adm.amountKind': 'amount',
   'adm.allProductsHint': 'Lines every product uses unless it has its own line with the same code: extras such as delivery, or a common BASE.',
   'adm.productLinesHint': "This product's own lines. A line here wins over an all-products line with the same code, for this product only.",

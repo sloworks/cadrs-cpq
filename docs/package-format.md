@@ -202,8 +202,8 @@ The shape of CADrs's `get_bom` answer, plus the values the rules drove and the p
   ],
   "parts": {
     "top": { "partNumber": "TOP-OAK-1600-900",
-             "properties": { "Price code for CPQ": "TOP-OAK", "Area m²": 1.44 } },
-    "leg-1": { "partNumber": "LEG-710", "properties": { "Price code for CPQ": "LEG" } }
+             "properties": { "Price code for CPQ": "TOP-OAK", "Area m²": 1.44, "Length m": 1.6 } },
+    "leg-1": { "partNumber": "LEG-710", "properties": { "Price code for CPQ": "LEG", "Length m": 0.71 } }
   }
 }
 ```
@@ -214,18 +214,20 @@ The shape of CADrs's `get_bom` answer, plus the values the rules drove and the p
 The BOM columns are the studio's manufacturing BOM as it is: price data is not a column.
 
 The CPQ reads labels in camelCase: Part number → `partNumber`, Price code for CPQ → `priceCode`,
-Area m² → `areaM2`. Packages built before CADrs renamed the property carry it as Price code; the
+Area m² → `areaM2`, Length m → `lengthM`. Packages built before CADrs renamed the property carry it as Price code; the
 CPQ reads that when Price code for CPQ is missing or empty.
-A row's `priceCode` and `areaM2` come from the first of its parts that has the
+A row's `priceCode`, `areaM2` and `lengthM` come from the first of its parts that has the
 property (a row without part ids uses the parts with its part number), else from the row's cells.
 A property may be plain or `{ "value", "unit" }`. The CPQ prices a row by `priceCode` when it has
 one, otherwise by `partNumber`, so many part numbers can share one price, for example every oak top
-size priced per m² under `TOP-OAK`. `areaM2` is per part, multiplied by the row's quantity.
+size priced per m² under `TOP-OAK`. `areaM2` and `lengthM` are per part, multiplied by the row's quantity; a price line's unit picks
+which (`m2` or `m`, per metre).
 Commercial rules (prices, delivery, discounts) are never in the package.
 
 In CADrs, Price code for CPQ is a custom document property per part; its value may use property templates
-such as `TOP-{Material}`, and the pre-build writes the resolved value. Area m² is written by the
-pre-build for parts priced per m² (CADrs work list, `docs/work/cpq.md`).
+such as `TOP-{Material}`, and the pre-build writes the resolved value. The pre-build writes Area m²
+(the part's largest flat face: faces in one plane facing one way, holes left out) and Length m (its
+longest side) for each part in each combination; a typed property of the same name wins.
 
 ## Open
 

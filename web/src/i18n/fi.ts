@@ -106,6 +106,7 @@ export const fi: Messages = {
 
   'adm.unitEachProduct': 'kpl tuotetta kohden',
   'adm.unitM2Product': 'm² tuotetta kohden',
+  'adm.unitMProduct': 'm tuotetta kohden',
   'adm.unitOnceProduct': 'kerran tuotetta kohden',
   'adm.unitOnceOrder': 'kerran tilausta kohden',
   'adm.acceptedLocked': 'Asiakas hyväksyi tarjouksen {date}; sitä ei voi enää muuttaa.',
@@ -201,6 +202,7 @@ export const fi: Messages = {
   'adm.label': 'Nimi',
   'adm.unitEach': 'kpl',
   'adm.unitM2': 'm²',
+  'adm.unitM': 'jm',
   'adm.amountKind': 'summa',
   'adm.allProductsHint': 'Rivit, joita kaikki tuotteet käyttävät, ellei tuotteella ole omaa riviä samalla koodilla: lisävalinnat kuten toimitus tai yhteinen BASE.',
   'adm.productLinesHint': 'Tämän tuotteen omat rivit. Täällä oleva rivi voittaa kaikkien tuotteiden rivin samalla koodilla, vain tälle tuotteelle.',

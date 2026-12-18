@@ -32,7 +32,7 @@ export interface ProductConfig {
 }
 /** A combination's floor plane in its GLB's frame (docs/room.md). */
 export interface Floor { origin: [number, number, number]; normal: [number, number, number]; xAxis: [number, number, number] }
-export interface BomRow { partNumber?: string | null; name?: string; description?: string; quantity?: number; material?: string; areaM2?: number }
+export interface BomRow { partNumber?: string | null; name?: string; description?: string; quantity?: number; material?: string; areaM2?: number; lengthM?: number }
 export interface Price {
   currency: string; net: number; discount: number; vat: number; gross: number; missing: string[];
   lines: { code: string; label: string; net: number }[];
