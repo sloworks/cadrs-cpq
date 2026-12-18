@@ -16,7 +16,8 @@ final class AdminAuth
     private const MAX_FAILED = 5;
     private const LOCK_SECONDS = 15 * 60;
 
-    public function __construct(private readonly \PDO $db)
+    /** @param \Closure():int|null $idleSeconds seconds without a request that end a session, 0 for never */
+    public function __construct(private readonly \PDO $db, private readonly ?\Closure $idleSeconds = null)
     {
     }
 
@@ -132,21 +133,39 @@ final class AdminAuth
         }
         $this->db->prepare('DELETE FROM admin_sessions WHERE expires_at < ?')->execute([Db::now()]);
         $token = bin2hex(random_bytes(32));
-        $this->db->prepare('INSERT INTO admin_sessions (token_sha, email, expires_at) VALUES (?, ?, ?)')
-            ->execute([hash('sha256', $token), $email, gmdate('Y-m-d\TH:i:s\Z', time() + self::SESSION_SECONDS)]);
+        $this->db->prepare('INSERT INTO admin_sessions (token_sha, email, expires_at, last_seen_at) VALUES (?, ?, ?, ?)')
+            ->execute([hash('sha256', $token), $email, gmdate('Y-m-d\TH:i:s\Z', time() + self::SESSION_SECONDS), Db::now()]);
         return $token;
     }
 
-    /** The signed-in admin's email for a session secret, or null. */
+    /**
+     * The signed-in admin's email for a session secret, or null.
+     * Each call counts as activity; a session idle longer than the idle limit is ended.
+     */
     public function session(string $token): ?string
     {
         if ($token === '') {
             return null;
         }
-        $q = $this->db->prepare('SELECT s.email FROM admin_sessions s JOIN admin_users u ON u.email = s.email WHERE s.token_sha = ? AND s.expires_at > ? AND u.active = 1');
-        $q->execute([hash('sha256', $token), Db::now()]);
-        $email = $q->fetchColumn();
-        return $email === false ? null : (string) $email;
+        $sha = hash('sha256', $token);
+        $q = $this->db->prepare('SELECT s.email, s.last_seen_at FROM admin_sessions s JOIN admin_users u ON u.email = s.email WHERE s.token_sha = ? AND s.expires_at > ? AND u.active = 1');
+        $q->execute([$sha, Db::now()]);
+        $r = $q->fetch();
+        if ($r === false) {
+            return null;
+        }
+        $idle = $this->idleSeconds === null ? 0 : ($this->idleSeconds)();
+        // A session from before the last_seen_at column has none and counts as seen now.
+        $ago = $r['last_seen_at'] === null ? null : time() - (int) strtotime((string) $r['last_seen_at']);
+        if ($idle > 0 && $ago !== null && $ago > $idle) {
+            $this->logout($token);
+            return null;
+        }
+        // Written at most every tenth of the limit (60 s at most), not on every request.
+        if ($ago === null || $ago >= ($idle > 0 ? max(1, min(60, intdiv($idle, 10))) : 60)) {
+            $this->db->prepare('UPDATE admin_sessions SET last_seen_at = ? WHERE token_sha = ?')->execute([Db::now(), $sha]);
+        }
+        return (string) $r['email'];
     }
 
     public function logout(string $token): void

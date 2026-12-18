@@ -50,6 +50,15 @@ one, unlocks the account and signs out its sessions. Each user can change their 
 under **Users**. There is no email reset link: the CPQ does not send email to admins other than
 the order handler.
 
+## Sign-out after no activity
+
+**Settings → Sign-in → Sign out after this many minutes without activity** (super admin; 60 by
+default, 0 or empty never, at most 480, since a session ends after 8 hours anyway). The server
+ends a session that has made no request for that long, whatever the page does. The admin page
+also returns to the sign-in page when no admin tab in that browser has had a click, key or mouse
+move for that long, and while someone types without saving it tells the server they are still
+there. A database made before this needs `db/updates/2026-12-18-idle-sign-out.sql` once.
+
 ## Database
 
 `admin_users.is_super`, `admin_users.active` and the `product_owners` table. A database made

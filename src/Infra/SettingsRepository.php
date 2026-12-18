@@ -24,7 +24,12 @@ final class SettingsRepository
         'sendQuotesAtOnce' => '0',
         // Terms on quotes in a language with no terms of its own; quoteTerms<Lang> (quoteTermsFi) per language, see termsKey().
         'quoteTerms' => '',
+        // Minutes without activity before an admin is signed out; "0" or "" never.
+        'adminIdleMinutes' => '60',
     ];
+
+    /** Longest idle limit: a session ends after AdminAuth's 8 hours anyway. */
+    public const MAX_IDLE_MINUTES = 480;
 
     public function __construct(private readonly \PDO $db)
     {
@@ -60,6 +65,15 @@ final class SettingsRepository
         return $out;
     }
 
+    /** Seconds without activity before an admin is signed out, 0 for never. */
+    public function idleSeconds(): int
+    {
+        $q = $this->db->prepare('SELECT value FROM settings WHERE name = ?');
+        $q->execute(['adminIdleMinutes']);
+        $v = $q->fetchColumn();
+        return 60 * (int) ($v === false ? self::DEFAULTS['adminIdleMinutes'] : $v);
+    }
+
     /** @param array<string,mixed> $values only known names are saved */
     public function save(array $values): void
     {
@@ -70,6 +84,10 @@ final class SettingsRepository
         }
         if (isset($values['quoteValidDays']) && (!ctype_digit((string) $values['quoteValidDays']) || (int) $values['quoteValidDays'] < 1)) {
             throw new UserError('err.validDays');
+        }
+        if (isset($values['adminIdleMinutes']) && trim((string) $values['adminIdleMinutes']) !== ''
+            && (!ctype_digit(trim((string) $values['adminIdleMinutes'])) || (int) $values['adminIdleMinutes'] > self::MAX_IDLE_MINUTES)) {
+            throw new UserError('err.idleMinutes', ['max' => self::MAX_IDLE_MINUTES]);
         }
         if (isset($values['orderHandlerLanguage']) && !in_array($values['orderHandlerLanguage'], I18n::LANGUAGES, true)) {
             throw new UserError('err.handlerLanguage', ['list' => implode(', ', I18n::LANGUAGES)]);

@@ -238,6 +238,10 @@ export const en = {
   'adm.termsIn': 'Terms on quotes in {language} (empty: the terms above)',
   'adm.saveSettings': 'Save settings',
   'adm.settingsSaved': 'Settings saved.',
+  'adm.signInHeading': 'Sign-in',
+  'adm.idleMinutes': 'Sign out after this many minutes without activity (0: never)',
+  'adm.idleSignedOut': 'You were signed out: no activity for {minutes} min.',
+  'adm.sessionEnded': 'Your session has ended. Sign in again.',
 
   // Users and product owners (docs/admin-users.md)
   'adm.users': 'Users',
