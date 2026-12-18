@@ -6,7 +6,7 @@ namespace Cpq\Core;
 /**
  * A combination's `bom.json`, written in the shape of CADrs's `get_bom` (properties, columns,
  * rows of cells keyed by property label), as the rows Pricing reads. A row's Price code for CPQ
- * (`priceCode`; older packages' Price code) and Area m² come from its parts' properties (`parts`) first, then from its own cells.
+ * (`priceCode`; older packages' Price code), Area m² and Length m come from its parts' properties (`parts`) first, then from its own cells.
  */
 final class Bom
 {
@@ -29,7 +29,7 @@ final class Bom
             }
             $row = self::keyed((array) ($r['cells'] ?? []));
             $row['quantity'] = $r['quantity'] ?? $row['quantity'] ?? 1;
-            foreach (['priceCode', 'areaM2'] as $k) {
+            foreach (['priceCode', 'areaM2', 'lengthM'] as $k) {
                 $v = self::fromParts($parts, $r['parts'] ?? null, $row['partNumber'] ?? null, $k);
                 if ($v !== null) {
                     $row[$k] = $v;

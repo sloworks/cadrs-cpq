@@ -54,7 +54,7 @@ CREATE TABLE price_lists (
   valid_to    VARCHAR(10) NULL
 );
 
--- amount in minor units (cents); unit: each, m2, fixed
+-- amount in minor units (cents); unit: each, m2, m, fixed
 -- product_id '' prices every product; a product's own line wins over it for that product.
 -- label: in the default language; labels_json: {"en": ..., "fi": ...}, every language's (here and below).
 CREATE TABLE price_lines (
