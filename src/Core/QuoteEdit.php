@@ -96,8 +96,10 @@ final class QuoteEdit
             throw new UserError('err.customer');
         }
 
+        // The named discounts stay on the PDF while the order handler keeps their sum.
+        $named = $discount === (int) ($price['discount'] ?? -1) ? ['discounts' => (array) ($price['discounts'] ?? [])] : [];
         return [
-            'price' => ['currency' => $price['currency'], 'lines' => $lines, 'missing' => $missing] + $totals,
+            'price' => ['currency' => $price['currency'], 'lines' => $lines, 'missing' => $missing] + $totals + $named,
             'quantity' => $quantity, 'validUntil' => $validUntil, 'message' => $message === '' ? null : $message,
             'customerName' => $name, 'customerEmail' => $email,
         ];

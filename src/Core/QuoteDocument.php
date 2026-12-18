@@ -123,16 +123,25 @@ final class QuoteDocument
 
         $price = $q['price'];
         $totals = [[$t->t('subtotal'), $price['net']]];
-        if ($price['discount'] > 0) {
+        $parts = (array) ($price['discounts'] ?? []);
+        if ($parts !== [] && array_sum(array_column($parts, 'amount')) === (int) $price['discount']) {
+            foreach ($parts as $d) {
+                $label = trim((string) ($d['label'] ?? '')) ?: $t->t('discount');
+                $totals[] = [isset($d['percent']) ? $t->t('discountPercent', ['label' => $label, 'percent' => $t->number((float) $d['percent'])]) : $label, -(int) $d['amount']];
+            }
+        } elseif ($price['discount'] > 0) {
             $totals[] = [$t->t('discount'), -$price['discount']];
         }
         $totals[] = [$t->t('totalExVat'), $price['net'] - $price['discount']];
         $totals[] = [$t->t('vat'), $price['vat']];
-        $this->need(16 * count($totals) + 24);
+        $this->need(16 * count($totals) + 40);
         foreach ($totals as [$k, $v]) {
-            $p->text(330, $this->y, $k, 9.5, false, 0.35);
             $p->textRight(self::RIGHT, $this->y, $t->money((int) $v, $cur), 9.5);
-            $this->y += 14;
+            // A discount's own label can be long; the amount column starts about 80 pt left of the edge.
+            foreach ($p->wrap($k, self::RIGHT - 330 - 85, 9.5) as $part) {
+                $p->text(330, $this->y, $part, 9.5, false, 0.35);
+                $this->y += 14;
+            }
         }
         $this->y += 4;
         $p->box(320, $this->y - 13, self::RIGHT - 315, 20, 0.93);

@@ -21,6 +21,10 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .status { color: #a33; min-height: 1.4em; }
 .price .total { font-size: 1.8rem; font-weight: 700; }
 .price .sub { color: #666; font-size: .9rem; }
+.price .discounts { list-style: none; margin: .4rem 0 0; padding: .4rem .6rem; background: #eef7ee; border-radius: 6px; font-size: .9rem; }
+.price .discounts li { display: flex; justify-content: space-between; gap: 1rem; }
+.price .discounts li:first-child { color: #666; }
+.price .discounts strong { color: #1a7a1a; }
 .bom table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .bom td { padding: 2px 4px; border-bottom: 1px solid #eee; }
 .bom td.n { text-align: right; }
@@ -117,3 +121,6 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
   .viewer { aspect-ratio: auto; height: min(115vw, 70vh); height: min(115vw, 70dvh); min-height: 320px; }
   .viewer .cv-toolbar { flex-wrap: nowrap; overflow-x: auto; }
 }
+.badge { display: inline-block; padding: 0 .45em; border-radius: 4px; font-size: .8rem; font-weight: 600; }
+.badge.on { background: #e3f3e3; color: #1a6a1a; }
+.badge.off { background: #f3e9d9; color: #7a4a00; }

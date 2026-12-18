@@ -18,7 +18,7 @@ final class Pricing
 {
     /**
      * @param array<string,array{amount:int,unit?:string,vatPercent?:float,label?:string}> $priceLines
-     * @param list<array{percent?:float,amount?:int,minNet?:int,label?:string}> $discounts
+     * @param list<array{percent?:float,amount?:int,minNet?:int,label?:string}> $discounts the ones that apply to this product
      */
     public function __construct(
         private readonly array $priceLines,
@@ -30,7 +30,8 @@ final class Pricing
     /**
      * @param list<array<string,mixed>> $bom rows from combinations/<key>.json
      * @param list<string> $extraCodes price codes of commercial options the customer chose
-     * @return array{lines:list<array<string,mixed>>,missing:list<string>,net:int,discount:int,vat:int,gross:int}
+     * @return array{lines:list<array<string,mixed>>,missing:list<string>,net:int,discount:int,discounts:list<array{label:?string,percent?:float,amount:int}>,vat:int,gross:int}
+     *   discounts: each one applied, for the page and the PDF; discount is their sum, capped at net
      */
     public function quote(array $bom, array $extraCodes = [], int $quantity = 1, string $baseCode = 'BASE'): array
     {
@@ -81,15 +82,17 @@ final class Pricing
 
         $net = array_sum(array_column($lines, 'net'));
 
-        $discount = 0;
+        $applied = [];
         foreach ($this->discounts as $d) {
             if ($net < ($d['minNet'] ?? 0)) {
                 continue;
             }
-            $discount += isset($d['percent']) ? (int) round($net * $d['percent'] / 100) : (int) ($d['amount'] ?? 0);
+            $amount = isset($d['percent']) ? (int) round($net * $d['percent'] / 100) : (int) ($d['amount'] ?? 0);
+            $applied[] = ['label' => $d['label'] ?? null] + (isset($d['percent']) ? ['percent' => (float) $d['percent']] : []) + ['amount' => $amount];
         }
 
-        return ['lines' => $lines, 'missing' => array_values(array_unique($missing))] + self::totals($lines, $discount);
+        return ['lines' => $lines, 'missing' => array_values(array_unique($missing))]
+            + self::totals($lines, array_sum(array_column($applied, 'amount'))) + ['discounts' => $applied];
     }
 
     /**

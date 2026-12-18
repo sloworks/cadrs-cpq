@@ -34,7 +34,7 @@ interface Quote {
 }
 type Unit = 'each' | 'm2' | 'fixed' | 'order';
 interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number }
-interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number }
+interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number; discounts?: { label: string | null; percent?: number; amount: number }[] }
 interface QuoteDetail {
   id: string; status: Quote['status']; expired: boolean; createdAt: string; productId: string; productName: string; partNumber: string | null;
   options: [string, string][]; note: string | null; customerName: string; customerEmail: string; quantity: number; language: string; price: QuotePrice;
@@ -43,13 +43,13 @@ interface QuoteDetail {
 interface LabelItem { target: string; kind: 'product' | 'input' | 'row'; parent?: string; package: Record<string, string>; edits: Record<string, string> }
 interface LabelSheet { productId: string; version: string; canEdit: boolean; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
 interface Category { id: string; label: string; labels: Labels; products: string[] }
-interface Product { id: string; name: string; published: string | null; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
+interface Product { id: string; name: string; published: string | null; hidden: boolean; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
 interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
-interface Discount { label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
+interface Discount { productId?: string | null; categoryId?: string | null; label?: string; labels?: Labels; percent?: number; amount?: number; minNet: number }
 interface PriceList { id: string; currency: string; lines: PriceLine[]; discounts: Discount[]; canEditList?: boolean; products?: { id: string; name: string; codes: string[] }[] }
-interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; editable?: boolean }
+interface Extra { code: string; label: string; labels?: Labels; productId: string | null; always: boolean; hidden?: boolean; editable?: boolean }
 interface User { email: string; super: boolean; active: boolean; createdAt: string }
 type Settings = Record<string, string> & { defaultVatPercent?: number };
 
@@ -322,6 +322,8 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
       el('th', {}, t('adm.unitPriceIn', { currency: cur })), ...heads('adm.vatPercent', 'adm.amount', ''))), lines),
     add, missingBox,
     el('label', { class: 'inline' }, `${t('adm.discountIn', { currency: cur })} `, discount),
+    ...(q.price.discounts?.length ? [el('p', { class: 'hint' }, t('adm.discountsFrom', {
+      list: q.price.discounts.map((d) => `${d.label || t('adm.discount')}${d.percent !== undefined ? ` −${d.percent} %` : ''} −${money(d.amount, cur)}`).join(', ') }))] : []),
     totals,
     el('label', {}, `${t('adm.validUntil')} `, validUntil),
     el('label', {}, t('adm.messageToCustomer'), message),
@@ -497,7 +499,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
       if (publish.checked) await admin('POST', `${rel}/publish`);
       progress.textContent = '';
       await productsPage(main);
-      flash(main, t(publish.checked ? 'adm.uploadedPublished' : 'adm.uploaded', { product: start.product, version: start.version, count: start.needed.length }), true);
+      flash(main, t(publish.checked ? 'adm.uploadedInUse' : 'adm.uploaded', { product: start.product, version: start.version, count: start.needed.length }), true);
     } catch (e) { progress.textContent = ''; flash(main, (e as Error).message); }
   };
   zip.addEventListener('change', () => zip.files?.[0] && upload(() => fromZip(zip.files![0])));
@@ -520,20 +522,32 @@ async function productsPage(main: HTMLElement): Promise<void> {
       } catch (e) { flash(main, (e as Error).message); }
     });
     const catNames = categories.filter((c) => p.categories.includes(c.id)).map((c) => c.label).join(', ');
-    return remembered(`product:${p.id}`, el('summary', {}, el('strong', {}, p.name), ' ', el('small', {}, p.id), ' ',
-      el('span', { class: 'hint' }, `${p.published ? t('adm.published') : t('adm.notPublished')} · ${catNames}`)),
-      el('p', {}, p.published ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage')) : t('adm.notPublished'), ' ',
-        editLabels, ' ', p.canEdit ? editOwners : '', ' ', p.canEdit ? remove : ''),
+    // Unpublished keeps every version; customers neither see the product nor ask for quotes on it.
+    const toggle = el('button', { type: 'button' }, t(p.hidden ? 'adm.publishProduct' : 'adm.unpublishProduct'));
+    toggle.addEventListener('click', async () => {
+      try {
+        await admin('PUT', `/products/${encodeURIComponent(p.id)}/published`, { published: p.hidden });
+        await productsPage(main);
+        flash(main, t(p.hidden ? 'adm.productPublished' : 'adm.productUnpublished', { product: p.name }), true);
+      } catch (e) { flash(main, (e as Error).message); }
+    });
+    const state = p.hidden ? el('span', { class: 'badge off' }, t('adm.unpublished'))
+      : p.published ? el('span', { class: 'badge on' }, t('adm.published')) : el('span', { class: 'badge off' }, t('adm.noVersionInUse'));
+    return remembered(`product:${p.id}`, el('summary', {}, el('strong', {}, p.name), ' ', el('small', {}, p.id), ' ', state, ' ',
+      el('span', { class: 'hint' }, catNames)),
+      el('p', {}, p.published && !p.hidden ? el('a', { href: `/?product=${encodeURIComponent(p.id)}`, target: '_blank' }, t('adm.openPage'))
+        : el('span', { class: 'hint' }, t(p.hidden ? 'adm.unpublishedHint' : 'adm.noVersionHint')), ' ',
+        p.canEdit ? toggle : '', ' ', editLabels, ' ', p.canEdit ? editOwners : '', ' ', p.canEdit ? remove : ''),
       el('p', { class: 'hint' }, t('adm.ownersLine', { owners: p.owners.join(', ') || t('adm.noOwners') }) + (p.canEdit ? '' : ` ${t('adm.cannotChangeProduct')}`)),
       el('p', {}, productCategories(p, categories)),
       labels,
       el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.version', 'adm.uploadedUtc', 'adm.files', 'adm.size', 'adm.status', ''))),
         el('tbody', {}, ...p.versions.map((v) => {
           const action = el('td', {});
-          if (v.version === p.published) action.append(t('adm.published'));
+          if (v.version === p.published) action.append(t('adm.inUse'));
           else if (!p.canEdit) action.append(v.status === 'ready' ? '' : t('adm.uploading'));
           else if (v.status === 'ready') {
-            const b = el('button', { type: 'button' }, t('adm.publish'));
+            const b = el('button', { type: 'button' }, t('adm.useVersion'));
             b.addEventListener('click', async () => {
               try { await admin('POST', `/packages/${encodeURIComponent(p.id)}/${encodeURIComponent(v.version)}/publish`); productsPage(main); } catch (e) { flash(main, (e as Error).message); }
             });
@@ -562,7 +576,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
   main.replaceChildren(el('h1', {}, t('adm.products')),
     el('fieldset', { class: 'upload' }, el('legend', {}, t('adm.uploadLegend')),
       el('label', {}, `${t('adm.packageFile')} `, zip), el('label', {}, `${t('adm.packageFolder')} `, folder),
-      el('label', {}, publish, ` ${t('adm.publishWhenUploaded')}`),
+      el('label', {}, publish, ` ${t('adm.useWhenUploaded')}`),
       ...(owners.childElementCount ? [el('div', {}, `${t('adm.alsoOwnedBy')} `, owners)] : []), progress,
       el('p', { class: 'hint' }, `${t('adm.resumeHint')} ${t('adm.newVersionOwner')}`)),
     categoriesEditor(categories, () => productsPage(main)),
@@ -660,9 +674,17 @@ async function pricesPage(main: HTMLElement): Promise<void> {
   const filter = filterBar(categories, filterables, 'adm.searchPrices');
 
   const discRow = (d: Partial<Discount> = {}) => {
+    const scope = el('select', { class: 'scope' }, el('option', { value: '' }, t('adm.allProducts')),
+      el('optgroup', { label: t('adm.categories') }, ...categories.map((c) => el('option', { value: `c:${c.id}` }, c.label))),
+      el('optgroup', { label: t('adm.products') }, ...products.map((p) => el('option', { value: `p:${p.id}` }, p.name)))) as HTMLSelectElement;
+    const want = d.productId ? `p:${d.productId}` : d.categoryId ? `c:${d.categoryId}` : '';
+    // A removed product or category still shows, so saving does not widen the discount to every product.
+    if (want && ![...scope.options].some((o) => o.value === want)) scope.append(el('option', { value: want }, t('adm.removedScope', { id: want.slice(2) })));
+    scope.value = want;
     const kind = el('select', {}, el('option', { value: 'percent' }, '%'), el('option', { value: 'amount' }, t('adm.amountKind'))) as HTMLSelectElement;
     kind.value = d.amount !== undefined ? 'amount' : 'percent';
     discBody.append(el('tr', {},
+      el('td', {}, scope),
       ...labelCells(d.labels, d.label),
       el('td', {}, el('div', { class: 'pair' }, input({ value: d.amount !== undefined ? major(d.amount, list.currency) : String(d.percent ?? ''), class: 'n value', inputmode: 'decimal', required: true }), kind)),
       el('td', {}, input({ value: major(d.minNet ?? 0, list.currency), class: 'n min', inputmode: 'decimal' })),
@@ -683,7 +705,7 @@ async function pricesPage(main: HTMLElement): Promise<void> {
     ...sections,
     el('h2', {}, t('adm.discounts')),
     el('p', { class: 'hint' }, t('adm.discountsHint')),
-    el('table', {}, el('thead', {}, el('tr', {}, ...labelHeads('adm.label'), ...heads('adm.discount', 'adm.minimumOrder', ''))), discBody), addDisc,
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.appliesTo'), ...labelHeads('adm.label'), ...heads('adm.discount', 'adm.minimumOrder', ''))), discBody), addDisc,
     ...(listLocked ? [el('p', { class: 'hint' }, t('adm.pricesLockedHint'))] : []),
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.savePrices'))));
   if (listLocked) {
@@ -700,8 +722,9 @@ async function pricesPage(main: HTMLElement): Promise<void> {
       })));
       const discounts = [...discBody.rows].map((tr) => {
         const value = field(tr, 'value');
-        const kind = tr.querySelector('select')!.value;
-        return { labels: readLabels(tr), minNet: minor(field(tr, 'min') || '0', c), ...(kind === 'amount' ? { amount: minor(value, c) } : { percent: Number(value.replace(',', '.')) }) };
+        const kind = tr.querySelector<HTMLSelectElement>('select:not(.scope)')!.value;
+        const scope = tr.querySelector<HTMLSelectElement>('select.scope')!.value;
+        return { productId: scope.startsWith('p:') ? scope.slice(2) : null, categoryId: scope.startsWith('c:') ? scope.slice(2) : null, labels: readLabels(tr), minNet: minor(field(tr, 'min') || '0', c), ...(kind === 'amount' ? { amount: minor(value, c) } : { percent: Number(value.replace(',', '.')) }) };
       });
       await admin('PUT', `/price-lists/${me.priceListId}`, { lines, discounts });
       await pricesPage(main);
@@ -732,12 +755,15 @@ async function extrasPage(main: HTMLElement): Promise<void> {
     product.value = x.productId ?? '';
     const always = el('select', { class: 'always' }, el('option', { value: '' }, t('adm.customerChooses')), el('option', { value: '1' }, t('adm.alwaysIncluded'))) as HTMLSelectElement;
     always.value = x.always ? '1' : '';
+    const shown = el('select', { class: 'shown' }, el('option', { value: '' }, t('adm.shownToCustomers')), el('option', { value: '1' }, t('adm.hiddenFromCustomers'))) as HTMLSelectElement;
+    shown.value = x.hidden ? '1' : '';
     const line = x.code ? priced.get(x.code) : undefined;
     body.append(el('tr', {},
       el('td', {}, input({ value: x.code ?? '', class: 'code', required: true })),
       ...labelCells(x.labels, x.label, true),
       el('td', {}, product),
       el('td', {}, always),
+      el('td', {}, shown),
       el('td', {}, x.code ? (line ? money(line.amount, prices.currency) : el('span', { class: 'error' }, t('adm.noPriceLine'))) : ''),
       removeCell()));
     if (locked) readOnly(body.lastElementChild as HTMLElement);
@@ -749,7 +775,7 @@ async function extrasPage(main: HTMLElement): Promise<void> {
     el('h1', {}, t('adm.extras')),
     el('p', { class: 'hint' }, t('adm.extrasHint')),
     ...(me.super ? [] : [el('p', { class: 'hint' }, t('adm.extrasOwnerHint'))]),
-    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.labelForCustomer'), ...heads('adm.offeredOn', 'adm.inQuote', 'adm.price', ''))), body), add,
+    el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.code'), ...labelHeads('adm.labelForCustomer'), ...heads('adm.offeredOn', 'adm.inQuote', 'adm.customers', 'adm.price', ''))), body), add,
     el('p', {}, el('button', { type: 'submit', class: 'primary' }, t('adm.saveExtras'))));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -757,6 +783,7 @@ async function extrasPage(main: HTMLElement): Promise<void> {
       const list = [...body.rows].map((tr) => ({
         code: field(tr, 'code'), labels: readLabels(tr),
         productId: tr.querySelector<HTMLSelectElement>('select.product')!.value || null, always: tr.querySelector<HTMLSelectElement>('select.always')!.value === '1',
+        hidden: tr.querySelector<HTMLSelectElement>('select.shown')!.value === '1',
       }));
       await admin('PUT', '/options', list);
       await extrasPage(main);

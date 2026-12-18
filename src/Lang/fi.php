@@ -8,7 +8,7 @@ return [
 
     'quote' => 'Tarjous', 'quoteNo' => 'Tarjous nro', 'date' => 'Päiväys', 'validUntil' => 'Voimassa', 'for' => 'Asiakas', 'vatId' => 'Y-tunnus',
     'configuration' => 'Valinnat', 'quantity' => 'Määrä', 'price' => 'Hinta', 'item' => 'Nimike', 'unitPrice' => 'À-hinta',
-    'vat' => 'ALV', 'amount' => 'Summa', 'pcs' => 'kpl', 'subtotal' => 'Välisumma', 'discount' => 'Alennus',
+    'vat' => 'ALV', 'amount' => 'Summa', 'pcs' => 'kpl', 'subtotal' => 'Välisumma', 'discount' => 'Alennus', 'discountPercent' => '{label} -{percent} %',
     'totalExVat' => 'Veroton yhteensä', 'total' => 'Yhteensä', 'yes' => 'Kyllä', 'no' => 'Ei',
     'missing' => 'Vielä hinnoittelematta, vahvistamme hinnan: {items}.', 'message' => 'Viesti', 'accept' => 'Hyväksyminen',
     'acceptText' => 'Tilaa hyväksymällä tarjous verkossa viimeistään {date} tai vastaamalla sähköpostiin, jonka liitteenä se tuli.', 'terms' => 'Ehdot',
@@ -82,6 +82,7 @@ return [
     'err.codeVat' => '{code}: ALV:n pitää olla 0–100 %.',
     'err.discountKind' => 'Alennus on joko prosentti tai summa.',
     'err.discountPercent' => 'Alennusprosentin pitää olla yli 0 ja enintään 100.',
+    'err.discountScope' => 'Alennus koskee yhtä tuotetta tai yhtä kategoriaa, ei molempia.',
     'err.language' => 'Kieli {language} ei ole koodi, kuten en tai fi.',
     'err.labelTarget' => 'Virheellinen nimen kohde {target}.',
     'err.labelLength' => 'Nimessä voi olla enintään 255 merkkiä.',

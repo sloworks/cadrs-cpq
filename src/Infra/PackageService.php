@@ -188,9 +188,11 @@ final class PackageService
         return new UploadError('upload.published', ['product' => $product, 'version' => $version]);
     }
 
-    public function publishedManifest(string $product): ?Manifest
+    /** The version in use; with $forCustomers, null for an unpublished product too. */
+    public function publishedManifest(string $product, bool $forCustomers = false): ?Manifest
     {
-        $q = $this->db->prepare('SELECT v.manifest_json FROM products p JOIN package_versions v ON v.product_id = p.id AND v.version = p.published_version WHERE p.id = ?');
+        $q = $this->db->prepare('SELECT v.manifest_json FROM products p JOIN package_versions v ON v.product_id = p.id AND v.version = p.published_version WHERE p.id = ?'
+            . ($forCustomers ? ' AND p.hidden = 0' : ''));
         $q->execute([$product]);
         $json = $q->fetchColumn();
         return $json === false ? null : Manifest::fromJson((string) $json);
@@ -200,6 +202,12 @@ final class PackageService
     {
         $row = $this->versionRow($product, $version);
         return $row === null ? null : Manifest::fromJson($row['manifest_json']);
+    }
+
+    /** Unpublishes ($hidden) or publishes the product again; its versions are kept either way. */
+    public function setHidden(string $product, bool $hidden): void
+    {
+        $this->db->prepare('UPDATE products SET hidden = ? WHERE id = ?')->execute([$hidden ? 1 : 0, $product]);
     }
 
     /** Published version, else the newest ready one, else null. */
@@ -244,16 +252,16 @@ final class PackageService
         return $sha === false ? null : $this->files->path((string) $sha);
     }
 
-    /** @return list<array{id:string,name:string,published:?string,versions:list<array<string,mixed>>}> */
+    /** published: the version in use; hidden: unpublished. @return list<array{id:string,name:string,published:?string,hidden:bool,versions:list<array<string,mixed>>}> */
     public function products(): array
     {
         $out = [];
-        foreach ($this->db->query('SELECT id, name, published_version FROM products ORDER BY name, id')->fetchAll() as $p) {
+        foreach ($this->db->query('SELECT id, name, published_version, hidden FROM products ORDER BY name, id')->fetchAll() as $p) {
             $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes,
                 (SELECT COUNT(*) FROM quotes q WHERE q.product_id = v.product_id AND q.version = v.version) AS quotes
                 FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.product_id, v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
             $q->execute([$p['id']]);
-            $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'versions' => array_map(fn ($v) => [
+            $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'hidden' => (bool) $p['hidden'], 'versions' => array_map(fn ($v) => [
                 'version' => $v['version'], 'status' => $v['status'], 'createdAt' => $v['created_at'], 'files' => (int) $v['files'], 'bytes' => (int) $v['bytes'], 'quotes' => (int) $v['quotes'],
             ], $q->fetchAll())];
         }

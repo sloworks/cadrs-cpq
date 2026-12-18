@@ -103,6 +103,70 @@ check($r->status === 422 && str_contains($body($r)['error'], 'chair-basic'), 'ca
 $pub = $body($chairApp->handle('GET', '/api/products', ['lang' => 'fi'], [], ''));
 check(array_column($pub['categories'], 'products', 'name') === ['Tuotteet' => ['table-basic'], 'Istuimet' => ['chair-basic'], 'Pöydät' => ['table-basic']], 'categories: public list in order, in the page language');
 
+// Discounts per category and per product; each that applies is listed by its label.
+$chairValues = ['seatWidth' => 480, 'seatHeight' => 450, 'upholstery' => 'fabric', 'colour' => 'grey', 'armrests' => false];
+$tableValues = ['length' => 1800, 'width' => 900, 'height' => 740, 'top' => 'oak'];
+$list = $body($chairApp->handle('GET', '/api/admin/price-lists/default', [], $auth, ''));
+unset($list['products'], $list['canEditList']);
+$list['discounts'] = [['categoryId' => $seating, 'labels' => ['en' => 'Seating sale', 'fi' => 'Istuinale'], 'percent' => 10, 'minNet' => 0],
+    ['productId' => 'table-basic', 'labels' => ['en' => 'Table deal'], 'amount' => 1000, 'minNet' => 0],
+    ['labels' => ['en' => 'Everyone'], 'percent' => 5, 'minNet' => 0]];
+check($chairApp->handle('PUT', '/api/admin/price-lists/default', [], $auth, json_encode($list))->status === 200, 'discounts: saved per category, product and for all');
+$saved = $body($chairApp->handle('GET', '/api/admin/price-lists/default', [], $auth, ''))['discounts'];
+check(array_map(fn ($d) => [$d['categoryId'] ?? null, $d['productId'] ?? null], $saved) === [[$seating, null], [null, 'table-basic'], [null, null]], 'discounts: scope read back in order');
+$both = $list;
+$both['discounts'][0]['productId'] = 'chair-basic';
+check($chairApp->handle('PUT', '/api/admin/price-lists/default', [], $auth, json_encode($both))->status === 422, 'discounts: one product or one category, not both');
+$c = $body($chairApp->handle('POST', '/api/products/chair-basic/check', [], [], json_encode(['values' => $chairValues])))['price'];
+check(array_column($c['discounts'], 'label') === ['Seating sale', 'Everyone'] && $c['discounts'][0]['amount'] === (int) round($c['net'] * 0.10)
+    && $c['discount'] === $c['discounts'][0]['amount'] + $c['discounts'][1]['amount'], 'discounts: the chair gets its category\'s and the shared one');
+$tp = $body($chairApp->handle('POST', '/api/products/table-basic/check', [], [], json_encode(['values' => $tableValues])))['price'];
+check(array_column($tp['discounts'], 'label') === ['Table deal', 'Everyone'] && $tp['discounts'][0]['amount'] === 1000 && !isset($tp['discounts'][0]['percent']), 'discounts: the table gets its own and the shared one, not seating\'s');
+$fi = $body($chairApp->handle('POST', '/api/products/chair-basic/check', ['lang' => 'fi'], [], json_encode(['values' => $chairValues])))['price'];
+check($fi['discounts'][0]['label'] === 'Istuinale', 'discounts: labels in the page language');
+$q = $body($chairApp->handle('POST', '/api/products/chair-basic/quotes', [], [], json_encode(['values' => $chairValues, 'name' => 'A', 'email' => 'a@example.com'])));
+$pdfText = function (string $pdf): string {
+    preg_match_all('#stream\n(.*?)\nendstream#s', $pdf, $m);
+    return implode('', array_map(fn ($d) => (string) @gzuncompress($d), $m[1]));
+};
+$text = $pdfText($chairApp->handle('GET', "/api/admin/quotes/{$q['id']}/pdf", [], $auth, '')->body);
+check(str_contains($text, 'Seating sale -10 %') && str_contains($text, 'Everyone -5 %'), 'discounts: the PDF names each');
+$detail = $body($chairApp->handle('GET', "/api/admin/quotes/{$q['id']}", [], $auth, ''));
+$edit = ['quantity' => 1, 'lines' => $detail['price']['lines'], 'discount' => $detail['price']['discount'], 'missing' => [], 'validUntil' => '2099-01-01', 'customerName' => 'A', 'customerEmail' => 'a@example.com'];
+$kept = $body($chairApp->handle('PUT', "/api/admin/quotes/{$q['id']}", [], $auth, json_encode($edit)));
+check(count($kept['price']['discounts'] ?? []) === 2, 'discounts: an edit that keeps the sum keeps the named discounts');
+$edit['discount'] = 100;
+$one = $body($chairApp->handle('PUT', "/api/admin/quotes/{$q['id']}", [], $auth, json_encode($edit)));
+$text = $pdfText($chairApp->handle('GET', "/api/admin/quotes/{$q['id']}/pdf", [], $auth, '')->body);
+check(!isset($one['price']['discounts']) && !str_contains($text, 'Seating sale') && str_contains($text, 'Discount'), 'discounts: a changed sum prints one Discount line');
+$chairDb->prepare('DELETE FROM quotes WHERE id = ?')->execute([$q['id']]);
+$list['discounts'] = [];
+$chairApp->handle('PUT', '/api/admin/price-lists/default', [], $auth, json_encode($list));
+
+// Unpublished: kept for the admin, gone for customers; publishing again brings it back.
+check($chairApp->handle('PUT', '/api/admin/products/chair-basic/published', [], $auth, json_encode(['published' => false]))->status === 200, 'unpublish: accepted');
+$pub = $body($chairApp->handle('GET', '/api/products', [], [], ''));
+check(array_column($pub['products'], 'id') === ['table-basic'] && !in_array('chair-basic', array_merge(...array_column($pub['categories'], 'products')), true), 'unpublish: gone from the customer list and its categories');
+check($chairApp->handle('GET', '/api/products/chair-basic', [], [], '')->status === 404
+    && $chairApp->handle('POST', '/api/products/chair-basic/check', [], [], json_encode(['values' => $chairValues]))->status === 404
+    && $chairApp->handle('POST', '/api/products/chair-basic/quotes', [], [], json_encode(['values' => $chairValues, 'name' => 'A', 'email' => 'a@example.com']))->status === 404, 'unpublish: no page, price or quote for customers');
+$adminView = array_column($body($chairApp->handle('GET', '/api/admin/products', [], $auth, '')), null, 'id')['chair-basic'];
+check($adminView['hidden'] === true && $adminView['published'] !== null && $chairApp->handle('GET', '/api/admin/products/chair-basic/labels', [], $auth, '')->status === 200, 'unpublish: the admin still has it, with its version in use');
+$chairApp->handle('PUT', '/api/admin/products/chair-basic/published', [], $auth, json_encode(['published' => true]));
+check(in_array('chair-basic', array_column($body($chairApp->handle('GET', '/api/products', [], [], ''))['products'], 'id'), true), 'unpublish: published again');
+check($chairApp->handle('PUT', '/api/admin/products/nothing/published', [], $auth, json_encode(['published' => false]))->status === 404, 'unpublish: an unknown product is not found');
+
+// Hidden extras: kept in admin, neither offered nor added to quotes, even when always included.
+$list['lines'][] = ['code' => 'GIFT', 'amount' => 500, 'unit' => 'fixed'];
+$list['lines'][] = ['code' => 'WRAP', 'amount' => 300, 'unit' => 'fixed'];
+$chairApp->handle('PUT', '/api/admin/price-lists/default', [], $auth, json_encode($list));
+$chairApp->handle('PUT', '/api/admin/options', [], $auth, json_encode([['code' => 'GIFT', 'label' => 'Gift card', 'hidden' => true, 'always' => true], ['code' => 'WRAP', 'label' => 'Wrapping']]));
+check(array_column($body($chairApp->handle('GET', '/api/admin/options', [], $auth, '')), 'hidden', 'code') === ['GIFT' => true, 'WRAP' => false], 'hidden extra: admin reads the flag back');
+check(array_column($body($chairApp->handle('GET', '/api/products/chair-basic', [], [], ''))['options'], 'code') === ['WRAP'], 'hidden extra: not offered on the page');
+$r = $body($chairApp->handle('POST', '/api/products/chair-basic/check', [], [], json_encode(['values' => $chairValues, 'extras' => ['GIFT', 'WRAP']])));
+check($r['extras'] === ['WRAP'] && !in_array('GIFT', array_column($r['price']['lines'], 'code'), true), 'hidden extra: not priced even when sent or always included');
+$chairApp->handle('PUT', '/api/admin/options', [], $auth, json_encode([]));
+
 // Removing a product takes its quotes, own price lines and categories with it; the other product keeps its own.
 $chairApp->handle('PUT', '/api/admin/settings', [], $auth, json_encode(['currency' => 'sek']));
 check($body($chairApp->handle('GET', '/api/admin/settings', [], $auth, ''))['currency'] === 'SEK' && $body($chairApp->handle('GET', '/api/admin/price-lists/default', [], $auth, ''))['currency'] === 'SEK', 'settings: currency set for the price list');

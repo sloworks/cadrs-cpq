@@ -31,6 +31,8 @@ export interface BomRow { partNumber: string; description?: string; quantity?: n
 export interface Price {
   currency: string; net: number; discount: number; vat: number; gross: number; missing: string[];
   lines: { code: string; label: string; net: number }[];
+  /** Each discount that applies to this product, category or order size; their amounts add up to `discount`. */
+  discounts?: { label: string | null; percent?: number; amount: number }[];
 }
 export interface CheckResult {
   ok: boolean; key: string; messages: string[]; values: Record<string, unknown>;

@@ -7,13 +7,13 @@ change (403 otherwise); the page only greys out what the server would refuse.
 | | User | Super admin |
 | --- | --- | --- |
 | Upload a new product | yes, and becomes one of its owners | yes |
-| A product they own: new versions, publish, delete versions, remove the product (with its quotes), labels, owners | yes | every product |
+| A product they own: new versions, version in use, publish or unpublish, delete versions, remove the product (with its quotes), labels, owners | yes | every product |
 | Quotes of a product they own: edit, send | yes | every quote |
 | Extras offered on a product they own | yes | all |
 | Extras offered on all products | no | yes |
 | Price lines whose code prices only their products, or no product yet | yes | all |
 | Price lines whose code also prices another owner's product, and `BASE` | no | yes |
-| Price list name, currency, discounts | no | yes |
+| Price list name, currency, discounts (for all, a category or a product) | no | yes |
 | Settings (seller, order handler, terms) | no | yes |
 | Add users, deactivate, set a password, make super admin | no | yes, not on their own account |
 | Change their own password | yes | yes |

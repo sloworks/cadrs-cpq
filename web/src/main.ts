@@ -111,10 +111,16 @@ async function start(): Promise<void> {
     const p = r.price;
     if (!p) { priceBox.replaceChildren(el('p', {}, t('cfg.priceOnRequest'))); return; }
     const c = p.currency;
+    const named = p.discounts ?? [];
+    const listed = named.length > 0 && named.reduce((s, d) => s + d.amount, 0) === p.discount;
     priceBox.replaceChildren(
       el('div', { class: 'total' }, money(p.gross, c)),
       el('div', { class: 'sub' }, t('cfg.netVat', { net: money(p.net - p.discount, c), vat: money(p.vat, c) })
-        + (p.discount ? ` ${t('cfg.discount', { discount: money(p.discount, c) })}` : '')),
+        + (p.discount && !listed ? ` ${t('cfg.discount', { discount: money(p.discount, c) })}` : '')),
+      ...(p.discount && listed ? [el('ul', { class: 'discounts' },
+        el('li', {}, t('cfg.beforeDiscounts', { net: money(p.net, c) })),
+        ...named.map((d) => el('li', {}, el('span', {}, (d.label || t('cfg.discountLabel')) + (d.percent !== undefined ? ` −${d.percent.toLocaleString(lang)} %` : '')),
+          ' ', el('strong', {}, `−${money(d.amount, c)}`))))] : []),
     );
   }
 

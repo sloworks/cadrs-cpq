@@ -30,7 +30,7 @@ use Cpq\Infra\UploadError;
  * Messages come in the language of ?lang=, else the Accept-Language header the pages send (I18n::fromRequest).
  *
  * Public:
- *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only
+ *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only (a version in use, not unpublished)
  *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
@@ -51,6 +51,7 @@ use Cpq\Infra\UploadError;
  *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
  *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
  *   POST /api/admin/products/{id}/delete            the product with its versions and quotes (its owners) -> {deleted, quotes, removedFiles}
+ *   PUT  /api/admin/products/{id}/published         {published: bool}: unpublished products are kept but customers neither see nor quote them
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   PUT  /api/admin/products/{id}/categories        {categories: [id]}: at least one
  *   GET  /api/admin/categories                      [{id, label, labels, products}] in order
@@ -58,9 +59,9 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/products/{id}/labels            the package's labels beside the admin's edits, by language
  *   PUT  /api/admin/products/{id}/labels            {target, language, text} or {language, labels: {target: text}}; "" removes an edit
  *   GET  /api/admin/price-lists/{id}                with canEditList, each line's productId (null: every product) and editable, and products: [{id, name, codes}] their BOMs' price codes
- *   PUT  /api/admin/price-lists/{id}                {lines, discounts, currency?}; each line has productId or null; each line and discount has labels: {en, fi}; only changed lines are checked against the user
+ *   PUT  /api/admin/price-lists/{id}                {lines, discounts, currency?}; each line has productId or null, each discount productId or categoryId or neither; each line and discount has labels: {en, fi}; only changed lines are checked against the user
  *   GET  /api/admin/options                         commercial options, each with editable
- *   PUT  /api/admin/options                         [{code, labels: {en, fi}, productId?, always?}]; only changed extras are checked against the user
+ *   PUT  /api/admin/options                         [{code, labels: {en, fi}, productId?, always?, hidden?}]; only changed extras are checked against the user
  *   GET  /api/admin/settings
  *   PUT  /api/admin/settings                        seller details, order handler email, quote defaults, currency (super admin)
  *   GET  /api/admin/users                           [{email, super, active, createdAt}]
@@ -174,7 +175,7 @@ final class App
             return new Response(200, '', $out, $file);
         }
 
-        $manifest = $this->packages->publishedManifest($id);
+        $manifest = $this->packages->publishedManifest($id, true);
         if ($manifest === null) {
             return $this->error('err.noProduct', 404);
         }
@@ -197,7 +198,7 @@ final class App
     {
         $products = [];
         foreach ($this->packages->products() as $p) {
-            $m = $p['published'] === null ? null : $this->packages->publishedManifest($p['id']);
+            $m = $p['published'] === null || $p['hidden'] ? null : $this->packages->publishedManifest($p['id'], true);
             if ($m !== null) {
                 $products[] = ['id' => $m->id(), 'name' => $this->productName($m, $lang)];
             }
@@ -258,7 +259,7 @@ final class App
         ];
     }
 
-    /** Commercial options offered on this product that have a price line, labelled in $lang. @return list<array{code:string,label:string,amount:int,always:bool}> */
+    /** Commercial options offered on this product that are not hidden and have a price line, labelled in $lang. @return list<array{code:string,label:string,amount:int,always:bool}> */
     private function offeredOptions(string $productId, string $lang): array
     {
         $list = $this->prices->get((string) ($this->config['priceList'] ?? 'default'));
@@ -270,7 +271,7 @@ final class App
         }
         $out = [];
         foreach ($this->options->forProduct($productId) as $o) {
-            if (isset($amounts[$o['code']])) {
+            if (isset($amounts[$o['code']]) && !$o['hidden']) {
                 $out[] = ['code' => $o['code'], 'label' => Labels::pick($o['labels'], $lang, $this->defaultLanguage) ?? $o['code'],
                     'amount' => (int) $amounts[$o['code']], 'always' => $o['always']];
             }
@@ -542,6 +543,14 @@ final class App
             $this->owners->set($m[1], $this->ownerList((array) ($this->jsonBody($body)['owners'] ?? []), false));
             return Response::json(['owners' => $this->owners->of($m[1])]);
         }
+        if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/published$#', $path, $m)) {
+            if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {
+                return $this->error('err.notFound', 404);
+            }
+            $access->product($m[1]);
+            $this->packages->setHidden($m[1], empty($this->jsonBody($body)['published']));
+            return Response::json(['published' => !empty($this->jsonBody($body)['published'])]);
+        }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/categories$#', $path, $m)) {
             if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {
                 return $this->error('err.notFound', 404);
@@ -732,7 +741,7 @@ final class App
             'productId' => ($l['productId'] ?? null) ?: null, 'code' => trim((string) ($l['code'] ?? '')), 'label' => $this->labelKey($l), 'amount' => (int) ($l['amount'] ?? 0),
             'unit' => (string) ($l['unit'] ?? 'each'), 'vat' => round((float) ($l['vatPercent'] ?? -1), 2),
         ], $ls), null, 'key');
-        $discounts = fn (array $ds) => array_map(fn ($d) => [$this->labelKey($d), isset($d['percent']) ? (float) $d['percent'] : null,
+        $discounts = fn (array $ds) => array_map(fn ($d) => [($d['productId'] ?? null) ?: null, ($d['categoryId'] ?? null) ?: null, $this->labelKey($d), isset($d['percent']) ? (float) $d['percent'] : null,
             isset($d['amount']) ? (int) $d['amount'] : null, (int) ($d['minNet'] ?? 0)], $ds);
         if ($old === null || (isset($new['currency']) && $new['currency'] !== $old['currency'])
             || $discounts((array) ($new['discounts'] ?? [])) !== $discounts($old['discounts'])) {
@@ -763,7 +772,7 @@ final class App
         if ($access->super) {
             return;
         }
-        $key = fn (array $o) => [$this->labelKey($o), ($p = trim((string) ($o['productId'] ?? ''))) === '' ? null : $p, !empty($o['always'])];
+        $key = fn (array $o) => [$this->labelKey($o), ($p = trim((string) ($o['productId'] ?? ''))) === '' ? null : $p, !empty($o['always']), !empty($o['hidden'])];
         $before = [];
         foreach ($this->options->all() as $o) {
             $before[$o['code']] = $o;

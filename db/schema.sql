@@ -5,7 +5,8 @@ CREATE TABLE products (
   id                VARCHAR(64)  NOT NULL PRIMARY KEY,
   name              VARCHAR(255) NOT NULL,
   published_version VARCHAR(64)  NULL,
-  created_at        VARCHAR(25)  NOT NULL
+  created_at        VARCHAR(25)  NOT NULL,
+  hidden            SMALLINT     NOT NULL DEFAULT 0  -- 1: unpublished, kept but not on the customer page
 );
 
 -- One row per uploaded package. A package is immutable once it is ready.
@@ -68,9 +69,12 @@ CREATE TABLE price_lines (
   PRIMARY KEY (price_list_id, product_id, code)
 );
 
+-- product_id or category_id limits a discount to that product or category; both '' is every product.
 CREATE TABLE discounts (
   id            VARCHAR(32)  NOT NULL PRIMARY KEY,
   price_list_id VARCHAR(32)  NOT NULL,
+  product_id    VARCHAR(64)  NOT NULL DEFAULT '',
+  category_id   VARCHAR(32)  NOT NULL DEFAULT '',
   label         VARCHAR(255) NULL,
   labels_json   TEXT         NULL,
   percent       DECIMAL(5,2) NULL,
@@ -95,12 +99,14 @@ CREATE TABLE product_categories (
 -- Options the customer can add that are not in the CADrs model (delivery, assembly).
 -- Priced by the price line with the same code; product_id NULL offers it on every product.
 -- always_included 1: added to every quote of the product, the customer cannot leave it out.
+-- hidden 1: kept for the admin, but not offered to customers nor added to their quotes.
 CREATE TABLE commercial_options (
   code            VARCHAR(64)  NOT NULL PRIMARY KEY,
   label           VARCHAR(255) NOT NULL,
   labels_json     TEXT         NULL,
   product_id      VARCHAR(64)  NULL,
   always_included SMALLINT     NOT NULL DEFAULT 0,
+  hidden          SMALLINT     NOT NULL DEFAULT 0,
   sort            INT          NOT NULL
 );
 

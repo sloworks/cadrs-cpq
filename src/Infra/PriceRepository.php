@@ -8,7 +8,8 @@ use Cpq\Core\Pricing;
 use Cpq\Core\UserError;
 
 /**
- * Price lists. A line has a product id, or none to price every product; a product's own line wins. Line and discount labels are per language: `label` holds the default language's text and
+ * Price lists. A line has a product id, or none to price every product; a product's own line wins.
+ * A discount has a product id or a category id, or neither to apply to every product. Line and discount labels are per language: `label` holds the default language's text and
  * `labels_json` every language's, so a list saved before languages still reads.
  */
 final class PriceRepository
@@ -34,8 +35,9 @@ final class PriceRepository
                 'label' => Labels::pick($this->labels($r), $lang, $this->defaultLanguage) ?? $r['code']];
         }
         $discounts = [];
-        $q = $this->db->prepare('SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ?');
-        $q->execute([$priceListId]);
+        $q = $this->db->prepare("SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ?
+            AND (product_id = '' AND category_id = '' OR product_id = ? OR category_id IN (SELECT category_id FROM product_categories WHERE product_id = ?)) ORDER BY min_net, id");
+        $q->execute([$priceListId, (string) $productId, (string) $productId]);
         foreach ($q->fetchAll() as $r) {
             $d = ['minNet' => (int) $r['min_net'], 'label' => Labels::pick($this->labels($r), $lang, $this->defaultLanguage)];
             if ($r['percent'] !== null) {
@@ -61,9 +63,10 @@ final class PriceRepository
         $q->execute([$id]);
         $lines = array_map(fn ($r) => ['productId' => $r['product_id'] === '' ? null : $r['product_id'], 'code' => $r['code'], 'label' => $r['label'], 'labels' => (object) $this->labels($r), 'amount' => (int) $r['amount'],
             'unit' => $r['unit'], 'vatPercent' => (float) $r['vat_percent']], $q->fetchAll());
-        $q = $this->db->prepare('SELECT label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ? ORDER BY min_net');
+        $q = $this->db->prepare('SELECT product_id, category_id, label, labels_json, percent, amount, min_net FROM discounts WHERE price_list_id = ? ORDER BY min_net, id');
         $q->execute([$id]);
-        $discounts = array_map(fn ($r) => array_filter(['label' => $r['label'], 'labels' => (object) $this->labels($r), 'percent' => $r['percent'] === null ? null : (float) $r['percent'],
+        $discounts = array_map(fn ($r) => array_filter(['productId' => $r['product_id'] === '' ? null : $r['product_id'], 'categoryId' => $r['category_id'] === '' ? null : $r['category_id'],
+            'label' => $r['label'], 'labels' => (object) $this->labels($r), 'percent' => $r['percent'] === null ? null : (float) $r['percent'],
             'amount' => $r['amount'] === null ? null : (int) $r['amount'], 'minNet' => (int) $r['min_net']], fn ($v) => $v !== null), $q->fetchAll());
         return ['id' => $id, 'currency' => $list['currency'], 'lines' => $lines, 'discounts' => $discounts];
     }
@@ -133,8 +136,13 @@ final class PriceRepository
                 [$label, $labels] = $this->typed($l);
                 $ins->execute([$id, $product, $code, $label, $labels, (int) $l['amount'], $unit, $vat]);
             }
-            $ins = $this->db->prepare('INSERT INTO discounts (id, price_list_id, label, labels_json, percent, amount, min_net) VALUES (?, ?, ?, ?, ?, ?, ?)');
-            foreach ($list['discounts'] ?? [] as $d) {
+            $ins = $this->db->prepare('INSERT INTO discounts (id, price_list_id, product_id, category_id, label, labels_json, percent, amount, min_net) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            foreach ($list['discounts'] ?? [] as $i => $d) {
+                $product = trim((string) ($d['productId'] ?? ''));
+                $category = trim((string) ($d['categoryId'] ?? ''));
+                if ($product !== '' && $category !== '') {
+                    throw new UserError('err.discountScope');
+                }
                 if (isset($d['percent']) === isset($d['amount'])) {
                     throw new UserError('err.discountKind');
                 }
@@ -142,7 +150,8 @@ final class PriceRepository
                     throw new UserError('err.discountPercent');
                 }
                 [$label, $labels] = $this->typed($d);
-                $ins->execute([bin2hex(random_bytes(8)), $id, $label, $labels, $d['percent'] ?? null, $d['amount'] ?? null, (int) ($d['minNet'] ?? 0)]);
+                // The id keeps the admin's order among discounts with the same minimum.
+                $ins->execute([sprintf('%04d', $i) . bin2hex(random_bytes(6)), $id, mb_substr($product, 0, 64), mb_substr($category, 0, 32), $label, $labels, $d['percent'] ?? null, $d['amount'] ?? null, (int) ($d['minNet'] ?? 0)]);
             }
             $this->db->commit();
         } catch (\Throwable $e) {

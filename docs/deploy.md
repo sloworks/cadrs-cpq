@@ -124,7 +124,7 @@ python3 tools/make-sample-package.py samples/table-basic
 ```
 
 On **Products**, pick the `samples/table-basic` folder (or a `.cadrs-product` zip of it, such as
-`sample-table.cadrs-product`), then **Publish** it. Add a price line under **Prices** for each of
+`sample-table.cadrs-product`), with **Use the new version when uploaded** ticked. Add a price line under **Prices** for each of
 these codes (`BASE` is the CPQ's own, the others are on the sample's BOM rows); a code without
 one shows as unpriced on the quote:
 
@@ -137,8 +137,10 @@ one shows as unpriced on the quote:
 
 The configurator at `https://cpq.sloworks.fi` then shows the table and takes quote requests.
 
-Each upload of a changed package makes a new version. **Delete** on Products removes a version
-that is not published and that no quote uses, with the stored files only it used.
+Each upload of a changed package makes a new version. **Use this version** picks the one customers
+get; **Delete** removes a version that is not in use and that no quote uses, with the stored files
+only it used. **Unpublish** hides the whole product from customers and keeps everything;
+**Publish** brings it back.
 
 ## When the page says the request did not reach the CPQ
 

@@ -10,7 +10,7 @@ return [
     // Quote PDF
     'quote' => 'Quote', 'quoteNo' => 'Quote no.', 'date' => 'Date', 'validUntil' => 'Valid until', 'for' => 'For', 'vatId' => 'VAT ID',
     'configuration' => 'Configuration', 'quantity' => 'Quantity', 'price' => 'Price', 'item' => 'Item', 'unitPrice' => 'Unit price',
-    'vat' => 'VAT', 'amount' => 'Amount', 'pcs' => 'pcs', 'subtotal' => 'Subtotal', 'discount' => 'Discount',
+    'vat' => 'VAT', 'amount' => 'Amount', 'pcs' => 'pcs', 'subtotal' => 'Subtotal', 'discount' => 'Discount', 'discountPercent' => '{label} -{percent} %',
     'totalExVat' => 'Total excluding VAT', 'total' => 'Total', 'yes' => 'Yes', 'no' => 'No',
     'missing' => 'Not priced yet, to be confirmed by us: {items}.', 'message' => 'Message', 'accept' => 'Accept',
     'acceptText' => 'To order, accept this quote online by {date}, or reply to the email it came with.', 'terms' => 'Terms',
@@ -88,6 +88,7 @@ return [
     'err.codeVat' => '{code}: VAT must be 0 to 100 %.',
     'err.discountKind' => 'A discount is either a percent or an amount.',
     'err.discountPercent' => 'A discount percent must be above 0 and at most 100.',
+    'err.discountScope' => 'A discount is for one product or one category, not both.',
     'err.language' => 'Language {language} is not a code like en or fi.',
     'err.labelTarget' => 'Bad label target {target}.',
     'err.labelLength' => 'A label can be at most 255 characters.',
