@@ -315,14 +315,16 @@ final class App
             return $result;
         }
         $bom = null;
+        $raw = null;
         $file = $result['key'] === null ? null : $this->packages->filePath($m->id(), $m->version(), $m->bomPath($result['key']));
         if ($file !== null && is_file($file)) {
-            $bom = Bom::fromCadrs(json_decode((string) file_get_contents($file), true, 64, JSON_THROW_ON_ERROR));
+            $raw = json_decode((string) file_get_contents($file), true, 64, JSON_THROW_ON_ERROR);
+            $bom = Bom::fromCadrs($raw);
         }
         $result['bom'] = $bom;
         $result['modelUrl'] = $result['key'] !== null && isset($m->files[$m->modelPath($result['key'])])
             ? "/api/products/{$m->id()}/files/{$m->version()}/" . $m->modelPath($result['key']) : null;
-        $result['explode'] = $m->explode($result['key']);
+        $result['explode'] = $m->explode($result['key'], $raw['explode'] ?? null);
         $pl = $this->priceList($lang, $m->id());
         if ($pl !== null && $bom !== null) {
             $chosen = array_map('strval', (array) ($req['extras'] ?? []));
