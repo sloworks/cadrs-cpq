@@ -106,8 +106,9 @@ final class PackageService
             // One conditional delete, so a publish or quote that lands after a separate check still blocks it.
             $del = $this->db->prepare('DELETE FROM package_versions WHERE product_id = ? AND version = ?
                 AND NOT EXISTS (SELECT 1 FROM products WHERE id = ? AND published_version = ?)
-                AND NOT EXISTS (SELECT 1 FROM quotes WHERE product_id = ? AND version = ?)');
-            $del->execute([$product, $version, $product, $version, $product, $version]);
+                AND NOT EXISTS (SELECT 1 FROM quotes WHERE product_id = ? AND version = ?)
+                AND NOT EXISTS (SELECT 1 FROM quote_items WHERE product_id = ? AND version = ?)');
+            $del->execute([$product, $version, $product, $version, $product, $version, $product, $version]);
             if ($del->rowCount() === 0) {
                 throw $this->whyKept($product, $version);
             }
@@ -138,6 +139,7 @@ final class PackageService
         $shas = $q->fetchAll(\PDO::FETCH_COLUMN);
         $this->db->beginTransaction();
         try {
+            $this->db->prepare('DELETE FROM quote_items WHERE quote_id IN (SELECT id FROM quotes WHERE product_id = ?)')->execute([$product]);
             $del = $this->db->prepare('DELETE FROM quotes WHERE product_id = ?');
             $del->execute([$product]);
             $quotes = $del->rowCount();
@@ -179,8 +181,10 @@ final class PackageService
 
     private function whyKept(string $product, string $version): UploadError
     {
-        $q = $this->db->prepare('SELECT COUNT(*) FROM quotes WHERE product_id = ? AND version = ?');
-        $q->execute([$product, $version]);
+        // Room quotes count where the product is not their first (position 0 is in quotes).
+        $q = $this->db->prepare('SELECT (SELECT COUNT(*) FROM quotes WHERE product_id = ? AND version = ?)
+            + (SELECT COUNT(DISTINCT quote_id) FROM quote_items WHERE product_id = ? AND version = ? AND position > 0)');
+        $q->execute([$product, $version, $product, $version]);
         $quotes = (int) $q->fetchColumn();
         if ($quotes > 0) {
             return new UploadError($quotes === 1 ? 'upload.quoteRefers' : 'upload.quotesRefer', ['product' => $product, 'version' => $version, 'count' => $quotes]);
@@ -258,7 +262,8 @@ final class PackageService
         $out = [];
         foreach ($this->db->query('SELECT id, name, published_version, hidden FROM products ORDER BY name, id')->fetchAll() as $p) {
             $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes,
-                (SELECT COUNT(*) FROM quotes q WHERE q.product_id = v.product_id AND q.version = v.version) AS quotes
+                (SELECT COUNT(*) FROM quotes q WHERE q.product_id = v.product_id AND q.version = v.version)
+                + (SELECT COUNT(DISTINCT i.quote_id) FROM quote_items i WHERE i.product_id = v.product_id AND i.version = v.version AND i.position > 0) AS quotes
                 FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.product_id, v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
             $q->execute([$p['id']]);
             $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'hidden' => (bool) $p['hidden'], 'versions' => array_map(fn ($v) => [

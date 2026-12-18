@@ -137,7 +137,24 @@ CREATE TABLE quotes (
   sent_at          VARCHAR(25)  NULL,
   accepted_at      VARCHAR(25)  NULL,
   edited_at        VARCHAR(25)  NULL,
-  edited_by        VARCHAR(255) NULL
+  edited_by        VARCHAR(255) NULL,
+  room_json        TEXT         NULL            -- a room quote's layout (docs/room.md); NULL for one product
+);
+
+-- The products of a room quote, in order; position 0 is also in the quote's own product columns.
+CREATE TABLE quote_items (
+  quote_id         VARCHAR(32)  NOT NULL,
+  position         INT          NOT NULL,
+  product_id       VARCHAR(64)  NOT NULL,
+  version          VARCHAR(64)  NOT NULL,
+  combination_key  VARCHAR(255) NOT NULL,
+  values_json      TEXT         NOT NULL,
+  extras_json      TEXT         NOT NULL,
+  quantity         INT          NOT NULL,
+  product_name     VARCHAR(255) NOT NULL,
+  part_number      VARCHAR(255) NULL,
+  price_json       TEXT         NOT NULL,
+  PRIMARY KEY (quote_id, position)
 );
 
 -- Seller details, order handler email and quote defaults, edited on the admin settings page.

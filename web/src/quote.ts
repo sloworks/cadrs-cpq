@@ -5,6 +5,8 @@ import { chooseLanguage, day, languageSwitch, supported, t, useLanguage } from '
 interface View {
   id: string; productName: string; quantity: number; customerName: string; status: 'requested' | 'sent' | 'accepted';
   validUntil: string; expired: boolean; acceptedAt: string | null; currency: string; gross: number; net: number; vat: number; language: string;
+  /** A room quote's layout, which the product page opens again. */
+  room?: unknown;
 }
 
 const root = document.getElementById('quote')!;
@@ -35,6 +37,7 @@ function render(q: View): void {
     el('p', { class: 'sub' }, t('cfg.netVat', { net: money(q.net, q.currency, lang), vat: money(q.vat, q.currency, lang) })),
     el('p', {}, pdf),
   ];
+  if (q.room) body.push(el('p', {}, el('a', { href: `/?${new URLSearchParams({ room: q.id, t: token, lang })}` }, t('quote.openRoom'))));
   if (q.status === 'accepted') {
     body.push(el('p', { class: 'ok' }, t('quote.accepted', { date: day(q.acceptedAt) })));
   } else if (q.expired) {

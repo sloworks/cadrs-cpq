@@ -1,8 +1,8 @@
-import { api, ApiError, sameValues, type Catalog, type CheckResult, type Input, type ProductConfig, type Values } from './api';
+import { api, ApiError, call, sameValues, type Catalog, type CheckResult, type Input, type ProductConfig, type Values } from './api';
 import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
 import { RoomView } from './room';
-import { RECTANGLE_LIMITS, rectangleRoom } from './room-layout';
-import { Viewer } from './viewer';
+import { RECTANGLE_LIMITS, rectangleRoom, type Layout } from './room-layout';
+import { fitJpeg, SNAPSHOT_MAX_CHARS, Viewer } from './viewer';
 
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
@@ -59,15 +59,21 @@ async function start(): Promise<void> {
   const roomPrice = el('div', { class: 'room-price', hidden: '' });
   const bomBox = el('details', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
-  const nav = catalogNav(catalog, productId);
+  // Drawn again for the product shown when the room closes.
+  const nav = el('div', {}, catalogNav(catalog, productId));
   const stage = el('div', { class: 'stage' }, viewerHost);
-  root.append(el('header', { class: 'top' }, title, languageSwitch()), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, roomPrice, bomBox, quoteForm)));
+  root.append(el('header', { class: 'top' }, title, languageSwitch()), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, roomPrice, quoteForm)));
   const viewer = new Viewer(viewerHost);
   const room = first.room ? roomMode(stage, first.room, {
-    catalog: pinned ? [{ id: first.product.id, name: first.product.name }] : catalog.products.length ? catalog.products : [{ id: first.product.id, name: first.product.name }],
+    catalog: pinned || !catalog.products.length ? { categories: [], products: [{ id: first.product.id, name: first.product.name }] } : catalog,
     getConfig, newConf, check: (c) => update(c), current: () => conf,
     select: (c) => { conf = c; showPanel(); },
-    opened: (open) => { if (nav instanceof HTMLElement) nav.hidden = open; roomPrice.hidden = !open; quoteHint.hidden = !open; },
+    opened: (open) => {
+      nav.hidden = open;
+      if (!open) nav.replaceChildren(catalogNav(catalog, conf.cfg.product.id));
+      roomPrice.hidden = !open;
+      quoteHint.hidden = !open;
+    },
     priceBox: roomPrice,
   }) : null;
 
@@ -182,18 +188,24 @@ async function start(): Promise<void> {
   quoteForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const c = conf;
-    if (!c.last?.ok) return;
+    const inRoom = room?.isOpen() ? room.quoteBody() : null;
+    if (room?.isOpen() && !inRoom) { quoteMsg.textContent = t('cfg.roomEmpty'); return; }
+    if (!inRoom && !c.last?.ok) return;
     send.setAttribute('disabled', '');
     try {
-      const body = { values: c.values, quantity: c.quantity, extras: [...c.extras], name: name.value, email: email.value, note: note.value, language: lang, image: viewer.snapshot() };
-      let q;
-      try {
-        q = await api.quote(c.cfg.product.id, body);
-      } catch (e) {
-        // A refused body is most likely the picture: the quote goes without it rather than not at all.
-        if (!(e instanceof ApiError && e.refused && body.image)) throw e;
-        q = await api.quote(c.cfg.product.id, { ...body, image: null });
-      }
+      const who = { name: name.value, email: email.value, note: note.value, language: lang };
+      // A refused body is most likely the picture: the quote goes without it rather than not at all.
+      const withoutPicture = async <T>(image: string | null, post: (image: string | null) => Promise<T>): Promise<T> => {
+        try {
+          return await post(image);
+        } catch (e) {
+          if (!(e instanceof ApiError && e.refused && image)) throw e;
+          return post(null);
+        }
+      };
+      const q = inRoom
+        ? await withoutPicture(room!.picture(), (image) => api.roomQuote({ ...inRoom, ...who, image }))
+        : await withoutPicture(viewer.snapshot(), (image) => api.quote(c.cfg.product.id, { values: c.values, quantity: c.quantity, extras: [...c.extras], ...who, image }));
       quoteMsg.textContent = q.status === 'sent'
         ? t('cfg.quoteSent', { id: q.id, email: email.value, date: day(q.validUntil) })
         : t('cfg.quoteRequested', { id: q.id, email: email.value });
@@ -205,11 +217,19 @@ async function start(): Promise<void> {
   });
 
   showPanel();
+
+  // A room quote's link opens its room again (quote.html's "Open the room").
+  const roomQuote = params.get('room'), roomToken = params.get('t');
+  if (room && roomQuote && roomToken) {
+    call<{ room: Layout | null }>(`/api/quotes/${encodeURIComponent(roomQuote)}?t=${encodeURIComponent(roomToken)}`)
+      .then((q) => q.room && room.load(q.room))
+      .catch((e) => { status.textContent = (e as Error).message; });
+  }
 }
 
 interface RoomHost {
   /** Products the customer can add: the catalogue's, or the pinned one. */
-  catalog: { id: string; name: string }[];
+  catalog: Catalog;
   getConfig(id: string): Promise<ProductConfig>;
   newConf(cfg: ProductConfig, from?: Conf): Conf;
   check(c: Conf): Promise<void>;
@@ -226,7 +246,18 @@ interface RoomHost {
  * room's size and colours, adding, copying, turning and removing products, and the room's price.
  * The page's product is the room's first; selecting a product in the room hands it to the panel.
  */
-function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, host: RoomHost): { changed(c: Conf): void } {
+interface RoomMode {
+  changed(c: Conf): void;
+  isOpen(): boolean;
+  /** The room and its products as a room quote sends them; null when the room is empty. */
+  quoteBody(): { room: Layout['room']; items: { product: string; values: Values; quantity: number; extras: string[]; x: number; z: number; rotation: number }[] } | null;
+  /** JPEG data URL of the room for the quote. */
+  picture(): string | null;
+  /** Opens the room with a saved layout's room and products in place of what it held. */
+  load(layout: Layout): Promise<void>;
+}
+
+function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, host: RoomHost): RoomMode {
   let view: RoomView | null = null;
   const items = new Map<string, Conf>();
   let next = 1;
@@ -245,8 +276,13 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   const floor = el('input', { type: 'color', value: start.floorColor }) as HTMLInputElement;
   const walls = el('input', { type: 'color', value: start.wallColor }) as HTMLInputElement;
   const shape = () => rectangleRoom(+width.value, +length.value, floor.value, walls.value);
+  // Grouped by category, as the category tabs; a product in two categories is under both.
+  const names = new Map(host.catalog.products.map((p) => [p.id, p.name]));
+  const groups = host.catalog.categories.filter((c) => c.products.some((id) => names.has(id)));
   const add = el('select', { 'aria-label': t('cfg.roomAdd') }, el('option', { value: '' }, `+ ${t('cfg.roomAdd')}`),
-    ...host.catalog.map((p) => el('option', { value: p.id }, p.name))) as HTMLSelectElement;
+    ...(groups.length > 1
+      ? groups.map((c) => el('optgroup', { label: c.name }, ...c.products.filter((id) => names.has(id)).map((id) => el('option', { value: id }, names.get(id)!))))
+      : host.catalog.products.map((p) => el('option', { value: p.id }, p.name)))) as HTMLSelectElement;
   const copy = el('button', { type: 'button' }, t('cfg.roomCopy'));
   const remove = el('button', { type: 'button', title: 'Delete' }, t('cfg.roomRemove'));
   const turnLeft = el('button', { type: 'button', title: 'Q' }, '⟲ ', t('cfg.roomTurnLeft'));
@@ -264,10 +300,16 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   const selectedConf = () => (view?.selected ? items.get(view.selected) ?? null : null);
   const buttons = () => { for (const b of [copy, remove, turnLeft, turnRight]) b.disabled = !view?.selected; };
 
-  /** Puts `c` in the room near `near`; takes it out again when there is no free place. */
-  async function place(id: string, c: Conf, near?: { x: number; z: number; rotation: number }): Promise<void> {
+  type Near = { x: number; z: number; rotation: number };
+  /** Where products not yet in the room should go once their model is known. */
+  const wanted = new Map<string, Near>();
+
+  /** Puts `c` in the room near where it is wanted; takes it out again when there is no free place. */
+  async function place(id: string, c: Conf): Promise<void> {
     const r = c.last;
     if (!view || !r?.ok || !r.modelUrl) return;
+    const near = wanted.get(id);
+    wanted.delete(id);
     try {
       const known = view.items.has(id);
       const ok = await view.setModel(id, r.modelUrl, r.floor ?? null, near);
@@ -281,12 +323,14 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
     }
   }
 
-  async function addConf(c: Conf, near?: { x: number; z: number; rotation: number }): Promise<void> {
+  async function addConf(c: Conf, near?: Near, select = true): Promise<void> {
     const id = `i${next++}`;
     items.set(id, c);
-    // Without a check yet, the panel checks it and the answer comes back through changed().
-    host.select(c);
-    if (c.last) await place(id, c, near);
+    if (near) wanted.set(id, near);
+    // Without a check yet, the panel or host.check checks it and the answer comes back through changed().
+    if (select) host.select(c);
+    if (c.last) await place(id, c);
+    else if (!select) await host.check(c);
     refreshPrice();
   }
 
@@ -323,8 +367,9 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   for (const c of [floor, walls]) c.addEventListener('input', () => view?.setRoom(shape()));
   for (const c of [width, length]) c.addEventListener('input', () => { view?.setRoom(shape()); view?.frameRoom(); });
 
-  toggle.addEventListener('click', () => {
-    const open = box.hidden !== false;
+  toggle.addEventListener('click', () => show(box.hidden !== false));
+
+  function show(open: boolean, withCurrent = true): void {
     box.hidden = !open;
     toggle.textContent = open ? t('cfg.roomClose') : t('cfg.roomOpen');
     toggle.setAttribute('aria-pressed', String(open));
@@ -340,10 +385,10 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
         if (c && c !== host.current()) host.select(c);
       });
       buttons();
-      addConf(host.current());
+      if (withCurrent) addConf(host.current());
     }
     if (open) refreshPrice();
-  });
+  }
 
   // ---- the room's price ----
 
@@ -386,6 +431,41 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
       if (!id) return;
       place(id, c);
       refreshPrice();
+    },
+    isOpen: () => box.hidden === false,
+    quoteBody() {
+      if (!view) return null;
+      const list = [...items].flatMap(([id, c]) => {
+        const at = view!.placeOf(id);
+        return at ? [{ product: c.cfg.product.id, values: c.values, quantity: c.quantity, extras: [...c.extras], ...at }] : [];
+      });
+      return list.length ? { room: view.room, items: list } : null;
+    },
+    picture() {
+      const src = view?.picture();
+      return src ? fitJpeg(src, SNAPSHOT_MAX_CHARS) : null;
+    },
+    async load(layout) {
+      const r = layout.room;
+      if (r.shape?.kind === 'rectangle') { width.value = String(r.shape.width); length.value = String(r.shape.length); }
+      floor.value = r.floorColor;
+      walls.value = r.wallColor;
+      show(true, false);
+      view!.setRoom(shape());
+      view!.frameRoom();
+      for (const id of [...items.keys()]) { view!.remove(id); items.delete(id); }
+      for (const it of layout.items) {
+        try {
+          const cfg = await host.getConfig(it.product);
+          const c = host.newConf(cfg);
+          for (const input of cfg.inputs) if (it.values[input.id] !== undefined) c.values[input.id] = it.values[input.id];
+          c.quantity = Math.max(1, it.quantity | 0);
+          for (const code of it.extras) if (cfg.options.some((o) => o.code === code)) c.extras.add(code);
+          await addConf(c, { x: it.x, z: it.z, rotation: it.rotation }, false);
+        } catch (e) {
+          say((e as Error).message);
+        }
+      }
     },
   };
 }

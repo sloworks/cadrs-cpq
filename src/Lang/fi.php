@@ -66,6 +66,8 @@ return [
     'err.sellerEmail' => 'Myyjän sähköposti: anna toimiva sähköpostiosoite.',
     'err.orderHandlerEmail' => 'Tilausten käsittelijän sähköposti: anna toimiva sähköpostiosoite.',
     'err.validDays' => 'Voimassa (päivää): anna päivien määrä kokonaislukuna.',
+    'roomName' => 'Huone, {count} tuotetta',
+    'err.roomLayout' => 'Huoneen pohja ei kelpaa.',
     'err.roomItems' => 'Huoneessa voi olla enintään {max} tuotetta.',
     'err.roomColor' => 'Huoneen värit: anna väri muodossa #rrggbb.',
     'err.idleMinutes' => 'Kirjaa ulos (minuuttia): anna kokonaisluku 0:sta (ei koskaan) {max}:aan.',

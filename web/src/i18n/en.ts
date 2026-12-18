@@ -24,7 +24,7 @@ export const en = {
   'cfg.roomHint': 'Drag a product to move it. Q and E turn it, with Shift by 90°. Delete removes it.',
   'cfg.roomNoFit': 'A product does not fit in this room.',
   'cfg.roomNoTurn': 'There is no room to turn the product.',
-  'cfg.roomQuoteHint': 'The quote is for the selected product; quotes for the whole room come next.',
+  'cfg.roomQuoteHint': 'The quote covers every product in the room, with a picture of the room.',
   'cfg.roomNoTotal': 'Total on request.',
   'cfg.roomEmpty': 'No products in the room yet.',
   'cfg.roomPrice': 'Room',
@@ -50,6 +50,7 @@ export const en = {
   // Customer's quote page
   'quote.title': 'Quote',
   'quote.download': 'Download the quote (PDF)',
+  'quote.openRoom': 'Open the room in 3D',
   'quote.for': 'For {name}: {quantity} × {product}',
   'quote.accepted': 'You accepted this quote on {date}. Thank you! We will confirm your order by email.',
   'quote.expired': "This quote was valid until {date}. Reply to the quote email and we'll send you a new one.",

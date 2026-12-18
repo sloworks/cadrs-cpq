@@ -207,6 +207,23 @@ check($r['items'][0]['ok'] && $r['total']['gross'] === 3 * $one['price']['gross'
 $r = $json($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => [$roomItem, ['product' => 'nothing']]])));
 check(!$r['items'][1]['ok'] && $r['total'] === null, 'an unknown product leaves the room without a total');
 check($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => array_fill(0, 51, $roomItem)]))->status === 422, 'at most 50 products in a room');
+$layoutRoom = ['shape' => ['kind' => 'rectangle', 'width' => 5, 'length' => 6], 'outline' => [[0, 0], [5, 0], [5, 6], [0, 6]],
+    'walls' => [['from' => 3, 'to' => 0, 'height' => 3]], 'floorColor' => '#111111', 'wallColor' => 'bad'];
+$roomBody = ['room' => $layoutRoom, 'items' => [$roomItem + ['x' => 1.5, 'z' => 2, 'rotation' => 90], ['quantity' => 2, 'x' => 3.5, 'z' => 4, 'rotation' => 0] + $roomItem],
+    'name' => 'Room Buyer', 'email' => 'room@shop.test', 'language' => 'en'];
+check($app->handle('POST', '/api/room/quotes', [], [], json_encode(['room' => ['outline' => [[0, 0]]]] + $roomBody))->status === 422, 'a room quote needs a valid outline');
+$r = $app->handle('POST', '/api/room/quotes', [], [], json_encode($roomBody));
+$rq = $json($r);
+check($r->status === 201 && $rq['price']['gross'] === 3 * $one['price']['gross'], "the room quote's total is its products'");
+$row = $db->query("SELECT * FROM quotes WHERE id = '{$rq['id']}'")->fetch();
+$layout = json_decode($row['room_json'], true);
+check((int) $row['quantity'] === 1 && $row['product_name'] === 'Room, 3 products' && $layout['items'][1]['quantity'] === 2 && $layout['items'][0]['rotation'] == 90
+    && $layout['room']['floorColor'] === '#111111' && $layout['room']['wallColor'] === '#efede8', 'the room quote keeps the layout');
+check((int) $db->query("SELECT COUNT(*) FROM quote_items WHERE quote_id = '{$rq['id']}'")->fetchColumn() === 2, 'a row per product of the room');
+$view = $json($app->handle('GET', "/api/quotes/{$rq['id']}", ['t' => $row['token']], [], ''));
+check($view['room']['items'][0]['product'] === 'table-basic', 'the customer link gives the layout back');
+check(str_starts_with($app->handle('GET', "/api/quotes/{$rq['id']}/pdf", ['t' => $row['token']], [], '')->body, '%PDF')
+    || $app->handle('GET', "/api/quotes/{$rq['id']}/pdf", ['t' => $row['token']], [], '')->status === 200, "the room quote's PDF");
 
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.', 'sendQuotesAtOnce' => true]));
@@ -250,7 +267,7 @@ $mailer->fail = false;
 check($app->handle('POST', "/api/admin/quotes/{$q2['id']}/send", [], $write, '')->status === 200 && end($mailer->sent)->to === 'b@example.com', 'order handler sends it');
 $quotes = $json($app->handle('GET', '/api/admin/quotes', [], $session, ''));
 $statuses = array_column($quotes, 'status', 'id');
-check(count($quotes) === 3 && $statuses[$q['id']] === 'accepted' && $statuses[$q2['id']] === 'sent', 'admin lists quotes');
+check(count($quotes) === 4 && $statuses[$q['id']] === 'accepted' && $statuses[$q2['id']] === 'sent', 'admin lists quotes');
 check(str_starts_with($app->handle('GET', "/api/admin/quotes/{$q2['id']}/pdf", [], $session, '')->body, '%PDF'), 'admin downloads the PDF');
 $db->prepare('UPDATE quotes SET valid_until = ? WHERE id = ?')->execute(['2020-01-01', $q2['id']]);
 preg_match('#t=(\w+)#', end($mailer->sent)->text, $lm2);

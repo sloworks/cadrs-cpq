@@ -44,7 +44,7 @@ export class Viewer {
   }
 }
 
-function fitJpeg(src: HTMLCanvasElement, maxChars: number): string | null {
+export function fitJpeg(src: HTMLCanvasElement, maxChars: number): string | null {
   for (let width = src.width; width >= 300; width = Math.round(width * 0.75)) {
     const out = document.createElement('canvas');
     out.width = width;

@@ -72,6 +72,8 @@ return [
     'err.sellerEmail' => 'Seller email: enter a valid email address.',
     'err.orderHandlerEmail' => 'Order handler email: enter a valid email address.',
     'err.validDays' => 'Valid for (days): enter a whole number of days.',
+    'roomName' => 'Room, {count} products',
+    'err.roomLayout' => 'The room layout is not valid.',
     'err.roomItems' => 'A room holds a list of at most {max} products.',
     'err.roomColor' => 'Room colours: enter a colour as #rrggbb.',
     'err.idleMinutes' => 'Sign out after (minutes): enter a whole number from 0 (never) to {max}.',

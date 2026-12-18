@@ -19,7 +19,7 @@ is the first shape that makes one.
 | --- | --- | --- |
 | 1 | Room on/off in Settings; floor size and colours; the configured product stands in the room and is dragged and turned; it cannot leave the floor | built (PR 31) |
 | 2 | Several products: add from the catalogue, select one to configure it in the panel, copy, remove; overlap refused; one price for the room | built (PR 31) |
-| 3 | Room quote: every product as its own block of lines, one total, the room picture; layout saved with the quote and opened from its link | |
+| 3 | Room quote: every product as its own block of lines, one total, the room picture; layout saved with the quote and opened from its link | built (PR 31) |
 | 4 | Snapping to walls and to other products, saved layouts by link without a quote, textures, wall openings | |
 
 ## Coordinates
@@ -61,26 +61,32 @@ What the page keeps and, from phase 3, sends with a room quote:
 - An item is one configuration exactly as the single-product page sends it (`values`, `quantity`,
   `extras`), plus its place. `version` pins the package, as a quote does, so a layout opened later
   shows what was quoted; the server checks each item again as it checks a single product.
-- Until phase 3 the layout lives in the page only; reloading the page empties the room.
+- The page keeps the layout until it is reloaded; a room quote stores it (below).
 
 ## Quote storage (phase 3)
 
-A room quote is one row of `quotes` with the room beside it:
+A room quote is one row of `quotes` with the room beside it (`POST /api/room/quotes`, SQL in
+`db/updates/2026-12-18-room-quotes.sql`):
 
 - `quotes.room_json` (TEXT NULL): the layout above. NULL for a single-product quote, which stays as
   it is today.
 - `quote_items` (quote_id, position, product_id, version, combination_key, values_json,
-  extras_json, quantity, product_name, part_number, options_json, price_json): one row per item.
-  The quote's own product columns hold the first item, so lists, filters and the PDF of old quotes
-  keep working.
-- `price_json` of the quote is the sum: the items' lines, then the discounts the price list gives for
-  the room's total order (a minimum order counts the whole room).
-- The picture is the room from above at an angle (same budget, ≤ 700 000 data-URL characters).
-- The customer's link (`quote.html?id=…&t=…`) shows the quote; **Open the room** loads the layout on
-  the product page (`index.html?room=<id>&t=<secret>`) into a new, unsaved room.
+  extras_json, quantity, product_name, part_number, price_json): one row per item. The quote's own
+  product columns hold the first item, so lists and ownership keep working; a package version a room
+  quote uses cannot be deleted, as for a single quote.
+- The quote has quantity 1 and is named "Room, N products". Its `price_json` merges the items'
+  priced lines, each labelled "Product: line" with its quantity times the item's, and their discounts
+  likewise (`Core\RoomQuote`), so the PDF, the order handler's edit and the emails need no change.
+  The PDF's Configuration lists each product with its quantity, part number and options.
+- The picture is the room as the customer last looked at it (same budget, ≤ 700 000 data-URL
+  characters).
+- The customer's link (`quote.html?id=…&t=…`) shows the quote and **Open the room in 3D**, which
+  loads the layout on the product page (`/?room=<id>&t=<secret>`) into a new, unsaved room. It uses
+  each product's published version, not the quoted one: a product whose options are no longer built
+  shows the configurator's message.
 
-Open: who may edit a room quote whose products have different owners (proposed: an owner of any of
-its products, docs/admin-users.md); whether the order handler can move items or only edit lines.
+Open: who may edit a room quote whose products have different owners (now: the first product's
+owners and super admins, as for its product columns); the order handler edits lines, not the layout.
 
 ## Package: the floor plane and the footprint
 
@@ -139,7 +145,9 @@ viewer's while the room is open.
   with its options, beside it; **Remove** or Delete takes the selected one out. Selecting a product,
   in the room or in the room's price list, hands it to the option panel; the category tabs are hidden
   while the room is open, so a click there cannot drop the room.
-- The quote form still quotes the selected product until phase 3, and says so.
+- While the room is open, the quote form quotes the whole room and says so; closed, it quotes the
+  product shown, as before. **Add product** groups the products by category when there are several.
+- Back to **Product only**, the category tabs show the product the panel and the 3D view show.
 
 ## Pricing
 

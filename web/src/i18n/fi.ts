@@ -25,7 +25,7 @@ export const fi: Messages = {
   'cfg.roomHint': 'Siirrä tuotetta vetämällä. Q ja E kääntävät, Shiftin kanssa 90°. Delete poistaa.',
   'cfg.roomNoFit': 'Tuote ei mahdu tähän huoneeseen.',
   'cfg.roomNoTurn': 'Tuotetta ei voi kääntää, tila ei riitä.',
-  'cfg.roomQuoteHint': 'Tarjous koskee valittua tuotetta; koko huoneen tarjous tulee seuraavaksi.',
+  'cfg.roomQuoteHint': 'Tarjous kattaa kaikki huoneen tuotteet ja kuvan huoneesta.',
   'cfg.roomNoTotal': 'Kokonaishinta pyynnöstä.',
   'cfg.roomEmpty': 'Huoneessa ei ole vielä tuotteita.',
   'cfg.roomPrice': 'Huone',
@@ -50,6 +50,7 @@ export const fi: Messages = {
 
   'quote.title': 'Tarjous',
   'quote.download': 'Lataa tarjous (PDF)',
+  'quote.openRoom': 'Avaa huone 3D-näkymään',
   'quote.for': 'Asiakas {name}: {quantity} × {product}',
   'quote.accepted': 'Hyväksyit tarjouksen {date}. Kiitos! Vahvistamme tilauksen sähköpostilla.',
   'quote.expired': 'Tarjous oli voimassa {date} asti. Vastaa tarjouksen sähköpostiin, niin lähetämme uuden.',

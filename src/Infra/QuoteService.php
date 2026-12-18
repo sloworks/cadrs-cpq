@@ -31,7 +31,8 @@ final class QuoteService
     /**
      * @param array{productId:string,version:string,key:string,values:array<string,mixed>,extras:list<string>,quantity:int,
      *   name:string,email:string,note:string,language:string,priceListId:string,price:array<string,mixed>,
-     *   productName:string,partNumber:?string,options:list<array{0:string,1:string}>,image:?string} $q
+     *   productName:string,partNumber:?string,options:list<array{0:string,1:string}>,image:?string,
+     *   room?:array<string,mixed>,items?:list<array<string,mixed>>} $q a room quote's layout and its products (App::createRoomQuote)
      * @return array{id:string,status:string,validUntil:string}
      */
     public function create(array $q): array
@@ -48,13 +49,25 @@ final class QuoteService
         $id = $row['id'];
         $validUntil = $row['valid_until'];
 
-        $this->db->prepare('INSERT INTO quotes (id, product_id, version, combination_key, values_json, extras_json, quantity, customer_name, customer_email, customer_note, language, price_list_id, price_json, product_name, part_number, options_json, image_sha, message, pdf_sha, token, status, valid_until, created_at, sent_at, accepted_at, edited_at, edited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)')
-            ->execute([
-                $id, $q['productId'], $q['version'], $q['key'], json_encode($q['values'], JSON_THROW_ON_ERROR), json_encode($q['extras'], JSON_THROW_ON_ERROR),
-                $q['quantity'], $q['name'], $q['email'], $q['note'] === '' ? null : $q['note'], $row['language'], $q['priceListId'],
-                $row['price_json'], $q['productName'], $q['partNumber'], $row['options_json'], $row['image_sha'], $this->renderPdf($row, gmdate('Y-m-d')),
-                $row['token'], 'requested', $validUntil, Db::now(),
-            ]);
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('INSERT INTO quotes (id, product_id, version, combination_key, values_json, extras_json, quantity, customer_name, customer_email, customer_note, language, price_list_id, price_json, product_name, part_number, options_json, image_sha, message, pdf_sha, token, status, valid_until, created_at, sent_at, accepted_at, edited_at, edited_by, room_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)')
+                ->execute([
+                    $id, $q['productId'], $q['version'], $q['key'], json_encode($q['values'], JSON_THROW_ON_ERROR), json_encode($q['extras'], JSON_THROW_ON_ERROR),
+                    $q['quantity'], $q['name'], $q['email'], $q['note'] === '' ? null : $q['note'], $row['language'], $q['priceListId'],
+                    $row['price_json'], $q['productName'], $q['partNumber'], $row['options_json'], $row['image_sha'], $this->renderPdf($row, gmdate('Y-m-d')),
+                    $row['token'], 'requested', $validUntil, Db::now(), isset($q['room']) ? json_encode($q['room'], JSON_THROW_ON_ERROR) : null,
+                ]);
+            $item = $this->db->prepare('INSERT INTO quote_items (quote_id, position, product_id, version, combination_key, values_json, extras_json, quantity, product_name, part_number, price_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            foreach ($q['items'] ?? [] as $i => $it) {
+                $item->execute([$id, $i, $it['productId'], $it['version'], $it['key'], json_encode($it['values'], JSON_THROW_ON_ERROR), json_encode($it['extras'], JSON_THROW_ON_ERROR),
+                    $it['quantity'], mb_substr((string) $it['name'], 0, 255), $it['partNumber'], json_encode($it['price'], JSON_THROW_ON_ERROR)]);
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
 
         // Unpriced items need the order handler before the customer sees a total.
         $autoSend = $s['sendQuotesAtOnce'] === '1' && ($q['price']['missing'] ?? []) === [];
@@ -173,6 +186,7 @@ final class QuoteService
             'customerName' => $row['customer_name'], 'status' => $row['status'], 'validUntil' => $row['valid_until'],
             'expired' => $this->expired($row), 'acceptedAt' => $row['accepted_at'], 'language' => I18n::supported((string) $row['language']),
             'currency' => $price['currency'], 'gross' => $price['gross'], 'net' => $price['net'] - $price['discount'], 'vat' => $price['vat'],
+            'room' => $row['room_json'] === null ? null : json_decode($row['room_json'], true, 64, JSON_THROW_ON_ERROR),
         ];
     }
 
