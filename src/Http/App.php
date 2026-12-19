@@ -274,7 +274,7 @@ final class App
 
     /**
      * A check or quote answer as the customer gets it: without the price lines and the parts list
-     * of a product whose lines are hidden (Products > Price lines), so the page cannot show them.
+     * (its code stays) of a product whose lines are hidden (Products > Price lines), so the page cannot show them.
      *
      * @param array<string,mixed> $result with price?
      * @return array<string,mixed>
@@ -285,7 +285,9 @@ final class App
             if (isset($result['price'])) {
                 $result['price']['lines'] = [];
             }
-            unset($result['bom']);
+            if (isset($result['bom'])) {
+                $result['bom']['bom'] = [];
+            }
         }
         return $result;
     }

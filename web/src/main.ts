@@ -57,7 +57,7 @@ async function start(): Promise<void> {
   const status = el('p', { class: 'status', role: 'status' });
   const priceBox = el('div', { class: 'price' });
   const roomPrice = el('div', { class: 'room-price', hidden: '' });
-  const bomBox = el('details', { class: 'bom' });
+  const bomBox = el('div', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
   // Drawn again for the product shown when the room closes.
   const nav = el('div', {}, catalogNav(catalog, productId));
@@ -177,10 +177,15 @@ async function start(): Promise<void> {
   }
 
   function renderBom(c: Conf, r: CheckResult): void {
-    if (!r.bom || c.cfg.priceLines !== true) { bomBox.replaceChildren(); return; }
+    if (!r.bom) { bomBox.replaceChildren(); return; }
+    // Hidden price lines leave the configuration's code without its parts.
+    if (c.cfg.priceLines !== true || !r.bom.bom.length) {
+      bomBox.replaceChildren(...(r.bom.partNumber ? [el('p', { class: 'code' }, r.bom.partNumber)] : []));
+      return;
+    }
     // A part without a part number shows its name; append() wrote undefined as "undefined".
     const rows = r.bom.bom.map((b) => el('tr', {}, el('td', {}, b.partNumber || b.name || ''), el('td', {}, b.description ?? ''), el('td', { class: 'n' }, String(b.quantity ?? 1))));
-    bomBox.replaceChildren(el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber || c.cfg.product.name })), el('table', {}, el('tbody', {}, ...rows)));
+    bomBox.replaceChildren(el('details', {}, el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber || c.cfg.product.name })), el('table', {}, el('tbody', {}, ...rows))));
   }
 
   const name = el('input', { name: 'name', required: '', autocomplete: 'name', placeholder: t('cfg.name') });

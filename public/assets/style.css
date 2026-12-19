@@ -32,6 +32,7 @@ select, .quote input, .qty input { font: inherit; padding: 4px 7px; border: 1px 
 .bom table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .bom td { padding: 2px 4px; border-bottom: 1px solid #eee; }
 .bom td.n { text-align: right; }
+.bom p.code { margin: 2px 0; font-size: .9rem; color: #444; }
 .quote { display: grid; gap: 6px; margin-top: 10px; }
 .quote h2 { font-size: 1.1rem; margin: 0; }
 .quote button { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
