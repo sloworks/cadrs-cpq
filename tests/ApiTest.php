@@ -73,8 +73,15 @@ check($app->handle('POST', '/api/admin/packages', ['upload' => $id], $admin, '')
 $path = $again['needed'][0];
 $bytes = file_get_contents("$pkg/$path");
 $id = bin2hex(random_bytes(16));
+check($app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '3'], $admin, substr($bytes, 3))->status === 422, 'a chunk of an upload not started is refused');
 $app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '0'], $admin, substr($bytes, 0, 5));
-check($app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '3'], $admin, substr($bytes, 3))->status === 422, 'a chunk at the wrong offset is refused');
+$app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '10'], $admin, substr($bytes, 10));
+$app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '5'], $admin, substr($bytes, 5, 5));
+$r = $json($app->handle('PUT', "/api/admin/packages/table-basic/$version/files/$path", ['upload' => $id], $admin, ''));
+check($r['remaining'] === count($again['needed']) - 1, 'chunks that arrive out of order make the file');
+$again['needed'] = array_values(array_diff($again['needed'], [$path]));
+$path = $again['needed'][0];
+$bytes = file_get_contents("$pkg/$path");
 check($app->handle('PUT', '/api/admin/uploads/NOT-HEX', ['offset' => '0'], $admin, 'x')->status !== 200, 'a bad upload id is refused');
 $id = $chunked($bytes, 4);
 $r = $json($app->handle('PUT', "/api/admin/packages/table-basic/$version/files/$path", ['upload' => $id], $admin, ''));
