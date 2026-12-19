@@ -54,7 +54,7 @@ commands), then:
    price lines and extras. Category tabs and a search box keep Products, Prices and Quotes short. **Edit labels** shows each label from CADrs beside your own, per language; yours wins and stays
    when a new version is uploaded.
 2. **Prices**: price lines by code (BASE once per product; BOM rows by `priceCode` or part
-   number; each, per m² or once per product), VAT per line, discounts for all products, a category or one product, from a minimum order (each shown by its label to the customer). Lines are
+   number; each, per m², per m or once per product), VAT per line, discounts for all products, a category or one product, from a minimum order (each shown by its label to the customer). Lines are
    under **All products** or under one product, whose own line wins for that product; each product's
    section offers the codes its BOM uses and the extras offered on it that have no line yet; **All
    products** offers the extras offered on every product. The currency is set in **Settings**.
