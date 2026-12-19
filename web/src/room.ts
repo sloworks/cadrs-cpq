@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CadControls } from '../viewer/src/controls';
 import type { Floor } from './api';
+import { fetchModel, type Progress } from './loading';
 import { bounds, corners, free, nearestFit, type Footprint, type Point, type Room } from './room-layout';
 
 const WALL_THICKNESS = 0.1;
@@ -162,18 +163,16 @@ export class RoomView extends EventTarget {
    * nearest free place if its new footprint does not fit there. False when a new product fits nowhere,
    * and it is not added.
    */
-  async setModel(id: string, url: string, floor: Floor | null, near?: { x: number; z: number; rotation: number }): Promise<boolean> {
+  async setModel(id: string, url: string, floor: Floor | null, near?: { x: number; z: number; rotation: number }, progress: Progress = () => {}, preparing: () => void = () => {}): Promise<boolean> {
     let p = this.cache.get(url);
     if (!p) {
-      p = fetch(url).then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.arrayBuffer();
-      });
+      p = fetchModel(url, progress);
       this.cache.set(url, p);
       p.catch(() => this.cache.delete(url));
     }
     this.latest.set(id, url);
     const glb = await p;
+    preparing();
     const gltf = await this.loader.parseAsync(glb.slice(0), '');
     if (this.latest.get(id) !== url) return true; // a newer choice arrived, or the product was removed, while loading
     const old = this.items.get(id);
