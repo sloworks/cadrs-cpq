@@ -48,6 +48,17 @@ export const en = {
   'cfg.quoteSent': 'Thank you. Quote {id} is on its way to {email}. You can accept it online until {date}.',
   'cfg.quoteRequested': 'Thank you. We have your request {id} and will email the quote to {email}.',
   'cfg.startFailed': 'The configurator could not start: {error}',
+  'cfg.options': 'Options',
+  'cfg.price': 'Price',
+  'cfg.total': 'Total',
+  'cfg.roomTotal': 'Room total',
+  'cfg.details': 'Details',
+  'cfg.toQuote': 'Quote',
+  'cfg.viewBigger': 'Enlarge the 3D view',
+  'cfg.viewSmaller': 'Make the 3D view smaller',
+  'cfg.textSize': 'Text size',
+  'cfg.textSmaller': 'Smaller text',
+  'cfg.textLarger': 'Larger text',
 
   // Customer's quote page
   'quote.title': 'Quote',
