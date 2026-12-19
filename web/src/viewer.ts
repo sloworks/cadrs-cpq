@@ -12,6 +12,7 @@ export const SNAPSHOT_MAX_CHARS = 700_000;
 export class Viewer {
   readonly app: ViewerApp;
   private latest = '';
+  private shown = '';
   private cache = new Map<string, Promise<ArrayBuffer>>();
 
   constructor(host: HTMLElement) {
@@ -26,10 +27,12 @@ export class Viewer {
       this.cache.set(url, p);
       p.catch(() => this.cache.delete(url));
     }
+    if (this.shown === url) return; // already on screen, e.g. after a language switch
     const glb = await p;
     if (this.latest !== url) return; // a newer choice arrived while loading
     preparing();
     await this.app.showModel(glb, undefined, explode);
+    this.shown = url;
   }
 
   /**

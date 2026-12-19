@@ -1,5 +1,5 @@
 import { api, ApiError, call, sameValues, type Catalog, type CheckResult, type Input, type ProductConfig, type Values } from './api';
-import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
+import { chooseLanguage, day, languageSwitch, rememberLanguage, switchTo, t, useLanguage, type Lang } from './i18n';
 import { RoomView } from './room';
 import { RECTANGLE_LIMITS, rectangleRoom, type Layout } from './room-layout';
 import { fitJpeg, SNAPSHOT_MAX_CHARS, Viewer } from './viewer';
@@ -10,7 +10,7 @@ const params = new URLSearchParams(location.search);
 // A page's data-product pins one product; otherwise ?product= or the first published one, with a switch.
 const pinned = root.dataset.product;
 // Also sets <html lang>, which the viewer reads its language from.
-const lang = useLanguage(chooseLanguage(root.dataset.lang ?? document.documentElement.lang));
+let lang = useLanguage(chooseLanguage(root.dataset.lang ?? document.documentElement.lang));
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
   const e = document.createElement(tag);
@@ -37,6 +37,11 @@ function newConf(cfg: ProductConfig, from?: Conf): Conf {
   return { cfg, values, quantity: 1, extras: new Set(), last: null };
 }
 
+/** Kept when the language changes, so the loaded model stays on screen. */
+let kept: { viewerHost: HTMLElement; viewer: Viewer | null; loading: LoadingBadge } | null = null;
+/** The product's choices, carried over a language change. */
+let carry: { product: string; values: Values; quantity: number; extras: Set<string> } | null = null;
+
 async function start(): Promise<void> {
   const catalog = pinned ? { categories: [], products: [] } : await api.products(lang).catch(() => ({ categories: [], products: [] }));
   const productId = pinned ?? params.get('product') ?? catalog.categories[0]?.products[0] ?? catalog.products[0]?.id ?? 'table-basic';
@@ -50,9 +55,12 @@ async function start(): Promise<void> {
   document.title = first.product.name;
   /** The configuration the panel edits. */
   let conf = newConf(first);
+  if (carry?.product === first.product.id) conf = { ...conf, values: carry.values, quantity: carry.quantity, extras: carry.extras };
+  carry = null;
 
   root.replaceChildren();
-  const viewerHost = el('div', { class: 'viewer' });
+  kept ??= { viewerHost: el('div', { class: 'viewer' }), viewer: null, loading: new LoadingBadge() };
+  const { viewerHost, loading } = kept;
   const title = el('h1', {}, first.product.name);
   const options = el('form', { class: 'options' });
   const status = el('p', { class: 'status', role: 'status' });
@@ -62,10 +70,18 @@ async function start(): Promise<void> {
   const quoteForm = el('form', { class: 'quote' });
   // Drawn again for the product shown when the room closes.
   const nav = el('div', {}, catalogNav(catalog, productId));
-  const loading = new LoadingBadge();
   const stage = el('div', { class: 'stage' }, viewerHost, loading.element);
-  root.append(el('header', { class: 'top' }, title, languageSwitch()), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, roomPrice, quoteForm)));
-  const viewer = new Viewer(viewerHost);
+  root.append(el('header', { class: 'top' }, title, languageSwitch(relabel)), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, roomPrice, quoteForm)));
+  const viewer = (kept.viewer ??= new Viewer(viewerHost));
+  /** Writes the page again in `l` without loading it again; an open room still reloads, as it is not kept. */
+  function relabel(l: Lang): void {
+    if (room?.isOpen()) { switchTo(l); return; }
+    carry = { product: conf.cfg.product.id, values: conf.values, quantity: conf.quantity, extras: conf.extras };
+    lang = useLanguage(l);
+    rememberLanguage(l);
+    viewer.app.relabel(l);
+    start().catch((e) => { root.textContent = t('cfg.startFailed', { error: (e as Error).message }); });
+  }
   const room = first.room ? roomMode(stage, first.room, {
     catalog: pinned || !catalog.products.length ? { categories: [], products: [{ id: first.product.id, name: first.product.name }] } : catalog,
     getConfig, newConf, check: (c) => update(c), current: () => conf,
