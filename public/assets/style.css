@@ -183,6 +183,8 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
   :root { font-size: calc(16px * var(--cpq-text, 1)); }
   main:has(> .price-bar) { padding-bottom: 64px; }
   .viewer, .stage:has(> .room:not([hidden])) .viewer { height: 50vh; height: 50dvh; min-height: 220px; }
+  /* Without this the stage keeps its taller content height and the half-height view cuts the model's bottom off. */
+  .viewer .cv-middle, .viewer .cv-stage { min-height: 0; }
   .stage.big .viewer, .stage.big:has(> .room:not([hidden])) .viewer { height: calc(100vh - 120px); height: calc(100dvh - 120px); }
   .view-size { display: block; position: absolute; right: 6px; bottom: 6px; z-index: 4; width: 34px; height: 34px; padding: 0; border: 1px solid #c9c9c4; border-radius: 6px; background: rgba(255,255,255,.9); cursor: pointer; }
   .view-size::before { content: ''; display: block; width: 18px; height: 18px; margin: auto; background: currentColor; mask: var(--i) center / contain no-repeat; -webkit-mask: var(--i) center / contain no-repeat;
