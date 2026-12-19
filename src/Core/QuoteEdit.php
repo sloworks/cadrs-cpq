@@ -17,7 +17,7 @@ final class QuoteEdit
     /**
      * Checks an edit and prices it.
      *
-     * @param array<string,mixed> $edit {quantity, lines: [{code?, label, unit, factor, unitAmount, vatPercent}],
+     * @param array<string,mixed> $edit {quantity, lines: [{code?, label, unit, factor, unitAmount, vatPercent, group?, groupQuantity?, groupItem?}],
      *   discount (minor units), missing: [code], validUntil (Y-m-d), message?, customerName, customerEmail}
      * @param array<string,mixed> $price the stored price (Pricing::quote() plus currency)
      * @param string $today Y-m-d
@@ -59,10 +59,12 @@ final class QuoteEdit
             }
             $factor = round((float) $factor, 4);
             $each = (int) round($amount * $factor);
+            $group = trim((string) ($l['group'] ?? ''));
             $lines[] = [
                 'code' => $code, 'label' => $label, 'unit' => $unit, 'factor' => $factor, 'unitAmount' => $amount,
                 'net' => $unit === 'order' ? $each : $each * $quantity, 'vatPercent' => (float) $vat,
-            ];
+            ] + ($group === '' ? [] : ['group' => mb_substr($group, 0, 255), 'groupQuantity' => max(1, min(100000, (int) ($l['groupQuantity'] ?? 1)))]
+                + (isset($l['groupItem']) ? ['groupItem' => max(0, (int) $l['groupItem'])] : []));
         }
 
         $discount = $edit['discount'] ?? 0;

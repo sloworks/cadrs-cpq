@@ -8,6 +8,7 @@ use Cpq\Core\Configurator;
 use Cpq\Core\I18n;
 use Cpq\Core\Labels;
 use Cpq\Core\Manifest;
+use Cpq\Core\Pricing;
 use Cpq\Core\RoomQuote;
 use Cpq\Core\UserError;
 use Cpq\Infra\Access;
@@ -32,7 +33,7 @@ use Cpq\Infra\UploadError;
  *
  * Public:
  *   GET  /api/products?lang=en                      {categories: [{id, name, products: [id]}], products: [{id, name}]}: published only (a version in use, not unpublished)
- *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version; room: starting colours, or null when the room is off
+ *   GET  /api/products/{id}?lang=en                 options, labels, rules and commercial options of the published version; room: starting colours, or null when the room is off; priceLines: whether the page lists the price lines
  *   POST /api/products/{id}/check                   {values, quantity?, extras?} -> key, messages, BOM, price preview, explode, floor
  *   GET  /api/products/{id}/files/{version}/{path}  a package file (GLB), cached forever
  *   POST /api/products/{id}/quotes                  {values, quantity, extras?, name, email, note?, language, image?} -> stored quote
@@ -55,6 +56,7 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
  *   POST /api/admin/products/{id}/delete            the product with its versions and quotes (its owners) -> {deleted, quotes, removedFiles}
  *   PUT  /api/admin/products/{id}/published         {published: bool}: unpublished products are kept but customers neither see nor quote them
+ *   PUT  /api/admin/products/{id}/price-lines       {shown: bool}: hidden lines leave customers totals only, on the page (no parts list either) and in the quote PDF
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   PUT  /api/admin/products/{id}/categories        {categories: [id]}: at least one
  *   GET  /api/admin/categories                      [{id, label, labels, products}] in order
@@ -193,7 +195,7 @@ final class App
             return Response::json($this->publicConfig($manifest, $this->t->language));
         }
         if ($method === 'POST' && $rest === '/check') {
-            return Response::json($this->check($manifest, $this->jsonBody($body), $this->t->language));
+            return Response::json($this->forCustomers($this->check($manifest, $this->jsonBody($body), $this->t->language), $manifest->id()));
         }
         if ($method === 'POST' && $rest === '/quotes') {
             return $this->createQuote($manifest, $this->jsonBody($body));
@@ -266,7 +268,28 @@ final class App
             'options' => $this->offeredOptions($m->id(), $lang),
             'languages' => I18n::LANGUAGES,
             'room' => $this->settings->room(),
+            'priceLines' => $this->packages->priceLinesShown($m->id()),
         ];
+    }
+
+    /**
+     * A check or quote answer as the customer gets it: without the price lines and the parts list
+     * (its code stays) of a product whose lines are hidden (Products > Price lines), so the page cannot show them.
+     *
+     * @param array<string,mixed> $result with price?
+     * @return array<string,mixed>
+     */
+    private function forCustomers(array $result, string $productId): array
+    {
+        if (!$this->packages->priceLinesShown($productId)) {
+            if (isset($result['price'])) {
+                $result['price']['lines'] = [];
+            }
+            if (isset($result['bom'])) {
+                $result['bom']['bom'] = [];
+            }
+        }
+        return $result;
     }
 
     /** Commercial options offered on this product that are not hidden and have a price line, labelled in $lang. @return list<array{code:string,label:string,amount:int,always:bool}> */
@@ -378,7 +401,7 @@ final class App
                 $complete = false;
                 continue;
             }
-            $r = $this->check($m, $item, $lang);
+            $r = $this->forCustomers($this->check($m, $item, $lang), $id);
             $price = $r['price'] ?? null;
             $out[] = ['product' => $id, 'ok' => $r['ok'], 'messages' => $r['messages'] ?? [], 'price' => $price];
             if (!$r['ok'] || $price === null || ($total['currency'] !== null && $total['currency'] !== $price['currency'])) {
@@ -409,16 +432,18 @@ final class App
             return Response::json(['error' => $this->t->t('err.cannotQuote'), 'messages' => $checked['messages']], 422);
         }
         $quantity = max(1, min(100000, (int) ($req['quantity'] ?? 1)));
+        $productName = (string) $this->publicConfig($m, $lang)['product']['name'];
+        $price = $this->packages->priceLinesShown($m->id()) ? $checked['price'] : Pricing::grouped($checked['price'], $productName);
         $created = $this->quotes->create([
             'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '',
             'values' => $checked['values'], 'extras' => $checked['extras'], 'quantity' => $quantity,
             'name' => mb_substr($name, 0, 255), 'email' => $email, 'note' => mb_substr(trim((string) ($req['note'] ?? '')), 0, 4000),
             'language' => $lang, 'priceListId' => (string) ($this->config['priceList'] ?? 'default'),
-            'price' => $checked['price'], 'productName' => (string) $this->publicConfig($m, $lang)['product']['name'],
+            'price' => $price, 'productName' => $productName,
             'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values'], $lang),
             'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')),
         ]);
-        return Response::json($created + ['price' => $checked['price']], 201);
+        return Response::json($this->forCustomers($created + ['price' => $checked['price']], $m->id()), 201);
     }
 
     /**
@@ -452,10 +477,12 @@ final class App
             if (!$checked['ok'] || !isset($checked['price'])) {
                 return Response::json(['error' => $this->t->t('err.cannotQuote'), 'messages' => array_map(fn ($msg) => "$productName: $msg", $checked['messages'] ?? [])], 422);
             }
+            $quantity = max(1, min(100000, (int) ($item['quantity'] ?? 1)));
             $rows[] = [
                 'productId' => $m->id(), 'version' => $m->version(), 'key' => $checked['key'] ?? '', 'values' => $checked['values'],
-                'extras' => $checked['extras'], 'quantity' => max(1, min(100000, (int) ($item['quantity'] ?? 1))), 'name' => $productName,
-                'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values'], $lang), 'price' => $checked['price'],
+                'extras' => $checked['extras'], 'quantity' => $quantity, 'name' => $productName,
+                'partNumber' => $checked['bom']['partNumber'] ?? null, 'options' => $this->describe($m, $checked['values'], $lang),
+                'price' => $this->packages->priceLinesShown($m->id()) ? $checked['price'] : Pricing::grouped($checked['price'], $productName, $quantity),
                 'x' => $num($item['x'] ?? 0), 'z' => $num($item['z'] ?? 0), 'rotation' => $num($item['rotation'] ?? 0),
             ];
         }
@@ -474,7 +501,10 @@ final class App
             'partNumber' => null, 'options' => RoomQuote::options($rows),
             'image' => self::jpegFromDataUrl((string) ($req['image'] ?? '')), 'room' => $layout, 'items' => $rows,
         ]);
-        return Response::json($created + ['price' => $price], 201);
+        // Lines of hidden products stay out of the answer; the room page shows only totals.
+        $shown = $price;
+        $shown['lines'] = array_values(array_filter($price['lines'], fn ($l) => !isset($l['group'])));
+        return Response::json($created + ['price' => $shown], 201);
     }
 
     /** A gzip copy of a stored file, written beside it on first use: the hotel compresses neither PHP output nor .glb. */
@@ -663,6 +693,15 @@ final class App
             $access->product($m[1]);
             $this->packages->setHidden($m[1], empty($this->jsonBody($body)['published']));
             return Response::json(['published' => !empty($this->jsonBody($body)['published'])]);
+        }
+        if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/price-lines$#', $path, $m)) {
+            if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {
+                return $this->error('err.notFound', 404);
+            }
+            $access->product($m[1]);
+            $shown = !empty($this->jsonBody($body)['shown']);
+            $this->packages->setPriceLines($m[1], $shown);
+            return Response::json(['shown' => $shown]);
         }
         if ($method === 'PUT' && preg_match('#^/products/([A-Za-z0-9._-]+)/categories$#', $path, $m)) {
             if (!in_array($m[1], array_column($this->packages->products(), 'id'), true)) {

@@ -105,13 +105,14 @@ final class QuoteDocument
         $this->y += 5;
         $p->line(self::LEFT, $this->y, self::RIGHT, $this->y);
         $this->y += 12;
-        foreach ($q['price']['lines'] as $l) {
+        foreach (self::rows($q['price']['lines'], (int) $q['quantity']) as $l) {
             $label = $p->wrap((string) $l['label'], 200, 9.5);
             $this->need(13 * count($label));
             $qty = (float) $l['factor'] * ($l['unit'] === 'order' ? 1 : (int) $q['quantity']);
             $p->textRight($qtyR, $this->y, $t->number(round($qty, 2)) . match ((string) $l['unit']) { 'm2' => ' m²', 'm' => ' m', default => ' ' . $t->t('pcs') }, 9.5);
             $p->textRight($unitR, $this->y, $t->money((int) $l['unitAmount'], $cur), 9.5);
-            $p->textRight($vatR, $this->y, $t->number((float) $l['vatPercent']) . ' %', 9.5);
+            // A product's row over lines of different VAT rates has no one rate.
+            $p->textRight($vatR, $this->y, $l['vatPercent'] === null ? '' : $t->number((float) $l['vatPercent']) . ' %', 9.5);
             $p->textRight(self::RIGHT, $this->y, $t->money((int) $l['net'], $cur), 9.5);
             foreach ($label as $part) {
                 $p->text(self::LEFT, $this->y, $part, 9.5);
@@ -176,6 +177,38 @@ final class QuoteDocument
             $this->heading($t->t('terms'));
             $this->paragraph((string) $seller['terms'], 8.5, 0.3);
         }
+    }
+
+    /**
+     * The price table's rows: each line, except that lines of one `group` (a product whose price
+     * lines customers do not see, Pricing::grouped) are one row in the group's name with their sum.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return list<array{label:string,unit:string,factor:float,unitAmount:int,vatPercent:?float,net:int}>
+     */
+    public static function rows(array $lines, int $quantity): array
+    {
+        $rows = [];
+        $at = [];
+        foreach ($lines as $l) {
+            $group = (string) ($l['group'] ?? '');
+            if ($group === '') {
+                $rows[] = ['label' => (string) $l['label'], 'unit' => (string) $l['unit'], 'factor' => (float) $l['factor'],
+                    'unitAmount' => (int) $l['unitAmount'], 'vatPercent' => (float) $l['vatPercent'], 'net' => (int) $l['net']];
+                continue;
+            }
+            $i = $at[$group . "\0" . ($l['groupItem'] ?? '')] ??= count($rows);
+            $r = $rows[$i] ?? ['label' => $group, 'unit' => 'each', 'factor' => (float) max(1, (int) ($l['groupQuantity'] ?? 1)), 'unitAmount' => 0, 'vatPercent' => (float) $l['vatPercent'], 'net' => 0];
+            $r['net'] += (int) $l['net'];
+            if ($r['vatPercent'] !== (float) $l['vatPercent']) {
+                $r['vatPercent'] = null;
+            }
+            $rows[$i] = $r;
+        }
+        foreach ($at as $i) {
+            $rows[$i]['unitAmount'] = (int) round($rows[$i]['net'] / max(1, $rows[$i]['factor'] * $quantity));
+        }
+        return $rows;
     }
 
     private function heading(string $text): void

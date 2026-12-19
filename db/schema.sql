@@ -6,7 +6,8 @@ CREATE TABLE products (
   name              VARCHAR(255) NOT NULL,
   published_version VARCHAR(64)  NULL,
   created_at        VARCHAR(25)  NOT NULL,
-  hidden            SMALLINT     NOT NULL DEFAULT 0  -- 1: unpublished, kept but not on the customer page
+  hidden            SMALLINT     NOT NULL DEFAULT 0, -- 1: unpublished, kept but not on the customer page
+  price_lines       SMALLINT     NOT NULL DEFAULT 1  -- 0: customers see totals only, on the page and in the quote PDF
 );
 
 -- One row per uploaded package. A package is immutable once it is ready.

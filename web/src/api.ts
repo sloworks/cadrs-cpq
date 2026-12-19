@@ -29,6 +29,8 @@ export interface ProductConfig {
   options: { code: string; label: string; amount: number; always: boolean }[];
   /** The room's starting colours when Settings offers the room, else null (docs/room.md). */
   room?: { floorColor: string; wallColor: string } | null;
+  /** Whether the page lists the price lines; false leaves the check's lines empty. */
+  priceLines?: boolean;
 }
 /** A combination's floor plane in its GLB's frame (docs/room.md). */
 export interface Floor { origin: [number, number, number]; normal: [number, number, number]; xAxis: [number, number, number] }

@@ -98,6 +98,20 @@ final class Pricing
     }
 
     /**
+     * Marks every line as part of one row the customer sees in place of the lines: the quote PDF
+     * prints `group` with the lines' sum, for a product whose price lines are hidden.
+     *
+     * @param array<string,mixed> $price Pricing::quote()'s shape
+     * @param int $quantity how many of the product the row stands for, beyond the quote's own quantity
+     * @return array<string,mixed>
+     */
+    public static function grouped(array $price, string $group, int $quantity = 1): array
+    {
+        $price['lines'] = array_map(fn (array $l) => ['group' => $group, 'groupQuantity' => $quantity] + $l, $price['lines']);
+        return $price;
+    }
+
+    /**
      * Totals of priced lines; the discount is capped at the net.
      * @param list<array{net:int,vatPercent:float}> $lines
      * @return array{net:int,discount:int,vat:int,gross:int}
