@@ -965,13 +965,14 @@ async function settingsPage(main: HTMLElement): Promise<void> {
   };
   // quoteTerms<Lang> (quoteTermsFi) for every language but English, as the server's SettingsRepository::termsKey().
   const termsKey = (l: string) => `quoteTerms${l.charAt(0).toUpperCase()}${l.slice(1)}`;
-  const form = el('form', { class: 'settings' },
+  // Browser autofill can put a saved email into orderHandlerEmail unnoticed, and the order handler's mail then goes there.
+  const form = el('form', { class: 'settings', autocomplete: 'off' },
     el('h1', {}, t('adm.settings')),
     el('h2', {}, t('adm.sellerHeading')),
-    field('sellerName', t('adm.companyName')), area('sellerAddress', t('adm.address')), field('sellerEmail', t('adm.email'), { type: 'email' }),
+    field('sellerName', t('adm.companyName')), area('sellerAddress', t('adm.address')), field('sellerEmail', t('adm.email'), { type: 'email', autocomplete: 'off' }),
     field('sellerPhone', t('adm.phone')), field('sellerVatId', t('adm.vatId')),
     el('h2', {}, t('adm.quotes')),
-    field('orderHandlerEmail', t('adm.orderHandlerEmail'), { type: 'email' }),
+    field('orderHandlerEmail', t('adm.orderHandlerEmail'), { type: 'email', autocomplete: 'off' }),
     el('label', {}, t('adm.orderHandlerLanguage'), select('orderHandlerLanguage', me.languages.map((l) => [l, languageName(l)]), s.orderHandlerLanguage)),
     field('quoteValidDays', t('adm.validDays'), { type: 'number', min: '1' }),
     el('label', { class: 'check' }, auto, ` ${t('adm.autoSend')}`),
