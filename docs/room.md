@@ -117,6 +117,11 @@ The room lives in the product page (`web/src/room.ts`), not in the shared CADrs 
 (`CadControls`), so turning and zooming the room feel the same. It has its own canvas over the
 viewer's while the room is open.
 
+- While the room is open the view is as tall as the browser window allows, so the whole room shows
+  without scrolling; closed, the product view keeps its 4:3 shape, never taller than the window.
+- The room is lit as the product view is (environment light only, tone-mapping exposure 0.62), so a
+  product looks the same in both; there is no extra sun light and so no shadows.
+
 - Left-drag on a product moves it on the floor; elsewhere, left-drag turns the view as in the viewer.
 - The selected product turns by 15° with the buttons, by 90° with Shift, and with `Q`/`E`.
 - A move or a turn that would put the footprint outside the outline or over another product's
@@ -132,7 +137,9 @@ viewer's while the room is open.
   in the room or in the room's price list, hands it to the option panel; the category tabs are hidden
   while the room is open, so a click there cannot drop the room.
 - While the room is open, the quote form quotes the whole room and says so; closed, it quotes the
-  product shown, as before. **Add product** groups the products by category when there are several.
+  product shown, as before. **+ Add product** opens a short list (at most 200 px, scrolling) with
+  its categories folded when there are several; a click on a category opens it, a click on a
+  product adds it and closes the list, as do Escape and a click elsewhere.
 - Back to **Product only**, the category tabs show the product the panel and the 3D view show.
 
 ## Pricing
@@ -140,7 +147,9 @@ viewer's while the room is open.
 The panel shows the selected product's price as before, and under it the room's: a line per
 product (name, quantity, price with VAT) and the room's total from `POST /api/room/check` (items
 in, each item's check and price, and their sum out; at most 50 items), so the page never adds money
-itself. Each item is priced as a single product is, with its own discounts.
+itself. Each item is priced as a single product is, with its own discounts. A product whose price
+lines are hidden (Products › **Hide price lines**) shows only its price here, as on its own, and in
+the room quote's PDF is one row (name, quantity, sum) in place of its lines.
 
 Open (phase 3): whether a minimum-order discount should count the whole room's total rather than
 each product's, and whether extras priced once per order are counted once per room. Both change
