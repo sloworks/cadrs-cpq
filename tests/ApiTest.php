@@ -225,6 +225,44 @@ check($view['room']['items'][0]['product'] === 'table-basic', 'the customer link
 check(str_starts_with($app->handle('GET', "/api/quotes/{$rq['id']}/pdf", ['t' => $row['token']], [], '')->body, '%PDF')
     || $app->handle('GET', "/api/quotes/{$rq['id']}/pdf", ['t' => $row['token']], [], '')->status === 200, "the room quote's PDF");
 
+// Price lines hidden per product: totals only on the page, one row for the product in the PDF
+$pdfOf = function (string $id) use ($app, $admin): string {
+    preg_match_all('#stream\n(.*?)\nendstream#s', $app->handle('GET', "/api/admin/quotes/$id/pdf", [], $admin, '')->body, $st);
+    return implode('', array_map(fn ($d) => (string) @gzuncompress($d), $st[1]));
+};
+check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['priceLines'] === true, 'price lines are shown by default');
+check($app->handle('PUT', '/api/admin/products/nothing/price-lines', [], $write, json_encode(['shown' => false]))->status === 404, 'price lines of an unknown product');
+check($app->handle('PUT', '/api/admin/products/table-basic/price-lines', [], $write, json_encode(['shown' => false]))->status === 200, 'price lines hidden');
+check($json($app->handle('GET', '/api/admin/products', [], $session, ''))[0]['priceLines'] === false, 'the admin reads the setting back');
+check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['priceLines'] === false, 'the page is told');
+$hid = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode($roomItem)));
+check($hid['price']['lines'] === [] && $hid['price']['gross'] === $one['price']['gross'], 'the check gives the total without lines');
+check($json($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => [$roomItem]])))['items'][0]['price']['lines'] === [], 'the room check too');
+$r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode($roomItem + ['quantity' => 2, 'name' => 'B', 'email' => 'b@example.com']));
+$hq = $json($r);
+$stored = $json($app->handle('GET', "/api/admin/quotes/{$hq['id']}", [], $session, ''));
+$lineLabel = $one['price']['lines'][1]['label'];
+check($r->status === 201 && $hq['price']['lines'] === [] && count($stored['price']['lines']) === count($one['price']['lines'])
+    && array_unique(array_column($stored['price']['lines'], 'group')) === [$stored['productName']], 'the quote keeps its lines for the order handler, grouped under the product');
+$text = $pdfOf($hq['id']);
+check(str_contains($text, "({$stored['productName']})") && !str_contains($text, "($lineLabel)"), 'the PDF prints the product as one row, not its lines');
+$edit = ['quantity' => 3, 'lines' => $stored['price']['lines'], 'discount' => 0, 'missing' => [], 'validUntil' => $stored['validUntil'],
+    'message' => '', 'customerName' => 'B', 'customerEmail' => 'b@example.com'];
+$edited = $json($app->handle('PUT', "/api/admin/quotes/{$hq['id']}", [], $write, json_encode($edit)));
+check(($edited['price']['lines'][0]['group'] ?? null) === $stored['productName'] && !str_contains($pdfOf($hq['id']), "($lineLabel)"), 'an edit keeps the lines grouped');
+$rows = Cpq\Core\QuoteDocument::rows($edited['price']['lines'], 3);
+check(count($rows) === 1 && $rows[0]['net'] === $edited['price']['net'] && $rows[0]['factor'] === 1.0, "the product's row sums its lines");
+$r = $json($app->handle('POST', '/api/room/quotes', [], [], json_encode($roomBody)));
+$rs = $json($app->handle('GET', "/api/admin/quotes/{$r['id']}", [], $session, ''));
+$rows = Cpq\Core\QuoteDocument::rows($rs['price']['lines'], 1);
+check($r['price']['lines'] === [] && count($rows) === 2 && $rows[1]['factor'] === 2.0 && $rows[0]['net'] + $rows[1]['net'] === $rs['price']['net'], "a room quote's hidden products are a row each, with their quantity");
+$app->handle('PUT', '/api/admin/products/table-basic/price-lines', [], $write, json_encode(['shown' => true]));
+check($json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode($roomItem)))['price']['lines'] !== [], 'shown again');
+foreach ([$hq['id'], $r['id']] as $gone) {
+    $db->prepare('DELETE FROM quotes WHERE id = ?')->execute([$gone]);
+    $db->prepare('DELETE FROM quote_items WHERE quote_id = ?')->execute([$gone]);
+}
+
 check($app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['orderHandlerEmail' => 'not an email']))->status === 422, 'settings check emails');
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sellerName' => 'Sloworks Oy', 'sellerAddress' => "Katu 1\n00100 Helsinki", 'orderHandlerEmail' => 'orders@shop.test', 'quoteValidDays' => '14', 'quoteTerms' => 'Delivery in 4 weeks.', 'sendQuotesAtOnce' => true]));
 $img = imagecreatetruecolor(64, 48);

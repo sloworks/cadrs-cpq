@@ -44,7 +44,7 @@ interface Quote {
   validUntil: string; sentAt: string | null; acceptedAt: string | null; editedAt: string | null; canEdit: boolean;
 }
 type Unit = 'each' | 'm2' | 'fixed' | 'order';
-interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number }
+interface QuoteLine { code: string; label: string; unit: Unit; factor: number; unitAmount: number; vatPercent: number; net?: number; group?: string; groupQuantity?: number; groupItem?: number }
 interface QuotePrice { currency: string; lines: QuoteLine[]; missing: string[]; net: number; discount: number; vat: number; gross: number; discounts?: { label: string | null; percent?: number; amount: number }[] }
 interface QuoteDetail {
   id: string; status: Quote['status']; expired: boolean; createdAt: string; productId: string; productName: string; partNumber: string | null;
@@ -54,7 +54,7 @@ interface QuoteDetail {
 interface LabelItem { target: string; kind: 'product' | 'input' | 'row'; parent?: string; package: Record<string, string>; edits: Record<string, string> }
 interface LabelSheet { productId: string; version: string; canEdit: boolean; defaultLanguage: string; languages: string[]; items: LabelItem[]; orphans: { target: string; edits: Record<string, string> }[] }
 interface Category { id: string; label: string; labels: Labels; products: string[] }
-interface Product { id: string; name: string; published: string | null; hidden: boolean; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
+interface Product { id: string; name: string; published: string | null; hidden: boolean; priceLines: boolean; owners: string[]; categories: string[]; canEdit: boolean; versions: { version: string; status: string; createdAt: string; files: number; bytes: number; quotes: number }[] }
 /** Labels by language; `label` is the default language's, kept for lists saved before languages. */
 type Labels = Record<string, string>;
 interface PriceLine { productId?: string | null; code: string; label: string | null; labels?: Labels; amount: number; unit: 'each' | 'm2' | 'fixed'; vatPercent: number; editable?: boolean }
@@ -307,7 +307,9 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
     const [code, label, factor, amount, vat] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
     const f = Number(factor.replace(',', '.'));
     const v = Number(vat.replace(',', '.'));
-    return { code, label, unit: tr.querySelector('select')!.value as Unit, factor: f, unitAmount: minor(amount || '0', cur), vatPercent: v };
+    // The row the customer sees for a product whose lines are hidden rides along unchanged.
+    const group = tr.dataset.group ? JSON.parse(tr.dataset.group) as Pick<QuoteLine, 'group' | 'groupQuantity' | 'groupItem'> : {};
+    return { code, label, unit: tr.querySelector('select')!.value as Unit, factor: f, unitAmount: minor(amount || '0', cur), vatPercent: v, ...group };
   };
   const readLines = () => [...lines.rows].map(readLine);
 
@@ -350,6 +352,7 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
       el('td', {}, input({ value: String(l.vatPercent), class: 'n', inputmode: 'decimal', required: true })),
       el('td', { class: 'n amount' }),
       el('td', {}, remove));
+    if (l.group) tr.dataset.group = JSON.stringify({ group: l.group, groupQuantity: l.groupQuantity, groupItem: l.groupItem });
     remove.addEventListener('click', () => { tr.remove(); refresh(); });
     lines.append(tr);
   };
@@ -376,6 +379,7 @@ async function quoteEditPage(main: HTMLElement, id: string): Promise<void> {
     el('h2', {}, t('adm.priceLines')),
     el('table', { class: 'lines' }, el('thead', {}, el('tr', {}, ...heads('adm.code', 'adm.description', 'adm.quantity', 'adm.unit'),
       el('th', {}, t('adm.unitPriceIn', { currency: cur })), ...heads('adm.vatPercent', 'adm.amount', ''))), lines),
+    ...(q.price.lines.some((l) => l.group) ? [el('p', { class: 'hint' }, t('adm.groupedLines'))] : []),
     add, missingBox,
     el('label', { class: 'inline' }, `${t('adm.discountIn', { currency: cur })} `, discount),
     ...(q.price.discounts?.length ? [el('p', { class: 'hint' }, t('adm.discountsFrom', {
@@ -587,6 +591,14 @@ async function productsPage(main: HTMLElement): Promise<void> {
         flash(main, t(p.hidden ? 'adm.productPublished' : 'adm.productUnpublished', { product: p.name }), true);
       } catch (e) { flash(main, (e as Error).message); }
     });
+    const lineToggle = el('button', { type: 'button' }, t(p.priceLines ? 'adm.hidePriceLines' : 'adm.showPriceLines'));
+    lineToggle.addEventListener('click', async () => {
+      try {
+        await admin('PUT', `/products/${encodeURIComponent(p.id)}/price-lines`, { shown: !p.priceLines });
+        await productsPage(main);
+        flash(main, t(p.priceLines ? 'adm.priceLinesHiddenSaved' : 'adm.priceLinesSaved', { product: p.name }), true);
+      } catch (e) { flash(main, (e as Error).message); }
+    });
     const state = p.hidden ? el('span', { class: 'badge off' }, t('adm.unpublished'))
       : p.published ? el('span', { class: 'badge on' }, t('adm.published')) : el('span', { class: 'badge off' }, t('adm.noVersionInUse'));
     return remembered(`product:${p.id}`, el('summary', {}, el('strong', {}, p.name), ' ', el('small', {}, p.id), ' ', state, ' ',
@@ -596,6 +608,7 @@ async function productsPage(main: HTMLElement): Promise<void> {
         p.canEdit ? toggle : '', ' ', editLabels, ' ', p.canEdit ? editOwners : '', ' ', p.canEdit ? remove : ''),
       el('p', { class: 'hint' }, t('adm.ownersLine', { owners: p.owners.join(', ') || t('adm.noOwners') }) + (p.canEdit ? '' : ` ${t('adm.cannotChangeProduct')}`)),
       el('p', {}, productCategories(p, categories)),
+      el('p', {}, el('span', { class: 'hint' }, t(p.priceLines ? 'adm.priceLinesShown' : 'adm.priceLinesHidden')), ' ', p.canEdit ? lineToggle : ''),
       labels,
       el('table', {}, el('thead', {}, el('tr', {}, ...heads('adm.version', 'adm.uploadedUtc', 'adm.files', 'adm.size', 'adm.status', ''))),
         el('tbody', {}, ...p.versions.map((v) => {

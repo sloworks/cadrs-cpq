@@ -14,7 +14,8 @@ final class RoomQuote
 
     /**
      * Each product's lines labelled with its name, their quantity times the product's, and its
-     * discounts likewise; totals over everything.
+     * discounts likewise; totals over everything. Grouped lines (Pricing::grouped) get the item's
+     * quantity and position, so each item is its own row in the PDF.
      *
      * @param list<array{name:string,quantity:int,price:array<string,mixed>}> $items each price is Pricing::quote() plus currency
      * @return array<string,mixed> Pricing::quote()'s shape plus currency
@@ -26,7 +27,7 @@ final class RoomQuote
         $discounts = [];
         $discount = 0;
         $currency = null;
-        foreach ($items as $item) {
+        foreach ($items as $n => $item) {
             $p = $item['price'];
             $currency ??= $p['currency'];
             if ($p['currency'] !== $currency) {
@@ -34,7 +35,8 @@ final class RoomQuote
             }
             foreach ($p['lines'] as $l) {
                 $lines[] = ['label' => "{$item['name']}: {$l['label']}",
-                    'factor' => round((float) $l['factor'] * ($l['unit'] === 'order' ? 1 : $item['quantity']), 4)] + $l;
+                    'factor' => round((float) $l['factor'] * ($l['unit'] === 'order' ? 1 : $item['quantity']), 4)]
+                    + (isset($l['group']) ? ['groupQuantity' => $item['quantity'], 'groupItem' => $n] : []) + $l;
             }
             foreach ($p['missing'] ?? [] as $code) {
                 $missing[] = $code;

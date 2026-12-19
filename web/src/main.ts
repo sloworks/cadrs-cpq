@@ -150,17 +150,21 @@ async function start(): Promise<void> {
     }
     status.textContent = '';
     if (r.modelUrl) viewer.show(r.modelUrl, r.explode ?? []).catch(() => (status.textContent = t('cfg.modelFailed')));
-    renderPrice(r);
+    renderPrice(c, r);
     renderBom(c, r);
   }
 
-  function renderPrice(r: CheckResult): void {
+  function renderPrice(conf: Conf, r: CheckResult): void {
     const p = r.price;
     if (!p) { priceBox.replaceChildren(el('p', {}, t('cfg.priceOnRequest'))); return; }
     const c = p.currency;
     const named = p.discounts ?? [];
     const listed = named.length > 0 && named.reduce((s, d) => s + d.amount, 0) === p.discount;
+    const lines = conf.cfg.priceLines !== false && p.lines.length
+      ? [el('ul', { class: 'lines' }, ...p.lines.map((l) => el('li', {}, el('span', {}, l.label), ' ', el('span', { class: 'n' }, money(l.net, c)))))]
+      : [];
     priceBox.replaceChildren(
+      ...lines,
       el('div', { class: 'total' }, money(p.gross, c)),
       el('div', { class: 'sub' }, t('cfg.netVat', { net: money(p.net - p.discount, c), vat: money(p.vat, c) })
         + (p.discount && !listed ? ` ${t('cfg.discount', { discount: money(p.discount, c) })}` : '')),
@@ -279,10 +283,26 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   // Grouped by category, as the category tabs; a product in two categories is under both.
   const names = new Map(host.catalog.products.map((p) => [p.id, p.name]));
   const groups = host.catalog.categories.filter((c) => c.products.some((id) => names.has(id)));
-  const add = el('select', { 'aria-label': t('cfg.roomAdd') }, el('option', { value: '' }, `+ ${t('cfg.roomAdd')}`),
+  // A short list that opens with its categories folded, in place of a select that lists every product.
+  const addButton = el('button', { type: 'button', 'aria-expanded': 'false' }, `+ ${t('cfg.roomAdd')}`);
+  const pick = (id: string) => {
+    const b = el('button', { type: 'button', class: 'link' }, names.get(id) ?? id);
+    b.addEventListener('click', () => { openAdd(false); addProduct(id); });
+    return b;
+  };
+  const addList = el('div', { class: 'room-add-list', hidden: '' },
     ...(groups.length > 1
-      ? groups.map((c) => el('optgroup', { label: c.name }, ...c.products.filter((id) => names.has(id)).map((id) => el('option', { value: id }, names.get(id)!))))
-      : host.catalog.products.map((p) => el('option', { value: p.id }, p.name)))) as HTMLSelectElement;
+      ? groups.map((c) => el('details', {}, el('summary', {}, c.name), ...c.products.filter((id) => names.has(id)).map(pick)))
+      : host.catalog.products.map((p) => pick(p.id))));
+  const add = el('div', { class: 'room-add' }, addButton, addList);
+  const openAdd = (open: boolean) => {
+    addList.hidden = !open;
+    addButton.setAttribute('aria-expanded', String(open));
+    if (open) for (const d of addList.querySelectorAll('details')) d.open = false;
+  };
+  addButton.addEventListener('click', () => openAdd(addList.hidden !== false));
+  document.addEventListener('pointerdown', (e) => { if (!add.contains(e.target as Node)) openAdd(false); });
+  add.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openAdd(false); addButton.focus(); } });
   const copy = el('button', { type: 'button' }, t('cfg.roomCopy'));
   const remove = el('button', { type: 'button', title: 'Delete' }, t('cfg.roomRemove'));
   const turnLeft = el('button', { type: 'button', title: 'Q' }, '⟲ ', t('cfg.roomTurnLeft'));
@@ -334,12 +354,9 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
     refreshPrice();
   }
 
-  add.addEventListener('change', async () => {
-    const pid = add.value;
-    add.value = '';
-    if (!pid) return;
+  async function addProduct(pid: string): Promise<void> {
     try { await addConf(host.newConf(await host.getConfig(pid))); } catch (e) { say((e as Error).message); }
-  });
+  }
   copy.addEventListener('click', () => {
     const id = view?.selected, c = id ? items.get(id) : null;
     if (!view || !id || !c) return;

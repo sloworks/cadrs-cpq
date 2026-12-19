@@ -256,17 +256,31 @@ final class PackageService
         return $sha === false ? null : $this->files->path((string) $sha);
     }
 
-    /** published: the version in use; hidden: unpublished. @return list<array{id:string,name:string,published:?string,hidden:bool,versions:list<array<string,mixed>>}> */
+    /** Shows ($shown) or hides the product's price lines from customers. */
+    public function setPriceLines(string $product, bool $shown): void
+    {
+        $this->db->prepare('UPDATE products SET price_lines = ? WHERE id = ?')->execute([$shown ? 1 : 0, $product]);
+    }
+
+    /** Whether customers see the product's price lines; true for an unknown product. */
+    public function priceLinesShown(string $product): bool
+    {
+        $q = $this->db->prepare('SELECT price_lines FROM products WHERE id = ?');
+        $q->execute([$product]);
+        return (string) $q->fetchColumn() !== '0';
+    }
+
+    /** published: the version in use; hidden: unpublished; priceLines: customers see the price lines. @return list<array{id:string,name:string,published:?string,hidden:bool,priceLines:bool,versions:list<array<string,mixed>>}> */
     public function products(): array
     {
         $out = [];
-        foreach ($this->db->query('SELECT id, name, published_version, hidden FROM products ORDER BY name, id')->fetchAll() as $p) {
+        foreach ($this->db->query('SELECT id, name, published_version, hidden, price_lines FROM products ORDER BY name, id')->fetchAll() as $p) {
             $q = $this->db->prepare('SELECT v.version, v.status, v.created_at, COUNT(f.path) AS files, COALESCE(SUM(f.size), 0) AS bytes,
                 (SELECT COUNT(*) FROM quotes q WHERE q.product_id = v.product_id AND q.version = v.version)
                 + (SELECT COUNT(DISTINCT i.quote_id) FROM quote_items i WHERE i.product_id = v.product_id AND i.version = v.version AND i.position > 0) AS quotes
                 FROM package_versions v LEFT JOIN package_files f ON f.product_id = v.product_id AND f.version = v.version WHERE v.product_id = ? GROUP BY v.product_id, v.version, v.status, v.created_at ORDER BY v.created_at DESC, v.version');
             $q->execute([$p['id']]);
-            $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'hidden' => (bool) $p['hidden'], 'versions' => array_map(fn ($v) => [
+            $out[] = ['id' => $p['id'], 'name' => $p['name'], 'published' => $p['published_version'], 'hidden' => (bool) $p['hidden'], 'priceLines' => (bool) $p['price_lines'], 'versions' => array_map(fn ($v) => [
                 'version' => $v['version'], 'status' => $v['status'], 'createdAt' => $v['created_at'], 'files' => (int) $v['files'], 'bytes' => (int) $v['bytes'], 'quotes' => (int) $v['quotes'],
             ], $q->fetchAll())];
         }
