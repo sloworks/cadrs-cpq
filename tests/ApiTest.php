@@ -346,6 +346,21 @@ $db->prepare('UPDATE quotes SET valid_until = ? WHERE id = ?')->execute(['2020-0
 preg_match('#t=(\w+)#', end($mailer->sent)->text, $lm2);
 check($app->handle('POST', "/api/quotes/{$q2['id']}/accept", [], [], json_encode(['t' => $lm2[1]]))->status === 422, 'an expired quote cannot be accepted');
 
+// Held quotes: a priced product quote and a room quote, in both languages, created and accepted, mail only the order handler.
+$app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sendQuotesAtOnce' => false]));
+$mailer->sent = [];
+$held = [];
+foreach (['en', 'fi'] as $l) {
+    $held[] = $json($app->handle('POST', '/api/products/table-basic/quotes', ['lang' => $l], [], json_encode(['values' => ['length' => 1800, 'top' => 'oak'], 'name' => 'H', 'email' => "held-$l@example.com", 'language' => $l])));
+    $held[] = $json($app->handle('POST', '/api/room/quotes', [], [], json_encode(['email' => "room-$l@example.com", 'language' => $l] + $roomBody)));
+}
+foreach ($held as $h) {
+    $tok = $db->query("SELECT token FROM quotes WHERE id = '{$h['id']}'")->fetchColumn();
+    $app->handle('POST', "/api/quotes/{$h['id']}/accept", [], [], json_encode(['t' => $tok]));
+}
+check(array_column($held, 'status') === ['requested', 'requested', 'requested', 'requested'] && count($mailer->sent) === 8
+    && array_unique(array_map(fn ($m) => $m->to, $mailer->sent)) === ['orders@shop.test'], 'held quotes and their acceptance mail only the order handler');
+
 // Order handler edits a quote before it goes out
 $app->handle('PUT', '/api/admin/settings', [], $write, json_encode(['sendQuotesAtOnce' => true]));
 $mailer->sent = [];
