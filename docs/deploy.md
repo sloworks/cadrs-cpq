@@ -165,6 +165,9 @@ one shows as unpriced on the quote:
 | `LEG` | one leg | each |
 | `FRAME` | the frame | each |
 
+A per m² line is multiplied by each part's Area m² and a per m line by its Length m; CADrs writes both
+for every part when it publishes (sloworks/cadrs PR 40), and a part's typed property wins.
+
 The configurator at `https://cpq.sloworks.fi` then shows the table and takes quote requests.
 
 Each upload of a changed package makes a new version. **Use this version** picks the one customers

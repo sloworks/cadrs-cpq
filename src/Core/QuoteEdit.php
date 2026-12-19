@@ -8,11 +8,11 @@ namespace Cpq\Core;
  * validity and a message to the customer. The configuration itself is not editable, since it
  * picks the model and BOM.
  *
- * Line units are Pricing's (each, m2, fixed: × quantity) plus `order`: once for the whole quote.
+ * Line units are Pricing's (each, m2, m, fixed: × quantity) plus `order`: once for the whole quote.
  */
 final class QuoteEdit
 {
-    public const UNITS = ['each', 'm2', 'fixed', 'order'];
+    public const UNITS = ['each', 'm2', 'm', 'fixed', 'order'];
 
     /**
      * Checks an edit and prices it.

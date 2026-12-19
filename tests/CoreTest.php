@@ -208,6 +208,11 @@ $q = $p->quote($bom, [], 2);
 check($q['net'] === 97600 && $q['discount'] === 0, 'quantity 2 below discount threshold');
 $q = $p->quote($bom, [], 3);
 check($q['net'] === 146400 && $q['discount'] === 14640, '10 % discount over 1000.00');
+$p = new Pricing(['RAIL' => ['amount' => 3000, 'unit' => 'm']]);
+$q = $p->quote([['priceCode' => 'RAIL', 'quantity' => 2, 'lengthM' => 1.25]]);
+// 2 × 1.25 m × 30.00
+check($q['net'] === 7500 && $q['lines'][0]['factor'] === 2.5, 'per metre: length × quantity');
+check(Bom::fromCadrs(['parts' => ['p1' => ['properties' => ['Length m' => '1.25']]], 'rows' => [['parts' => ['p1'], 'cells' => []]]])['bom'][0]['lengthM'] === '1.25', 'Length m read from the part');
 
 // Money, PDF
 check(Money::format(123456, 'EUR') === '1 234.56 EUR' && Money::format(1500, 'JPY') === '1 500 JPY' && Money::format(1234, 'KWD') === '1.234 KWD', 'minor units per currency');

@@ -109,7 +109,7 @@ final class QuoteDocument
             $label = $p->wrap((string) $l['label'], 200, 9.5);
             $this->need(13 * count($label));
             $qty = (float) $l['factor'] * ($l['unit'] === 'order' ? 1 : (int) $q['quantity']);
-            $p->textRight($qtyR, $this->y, $t->number(round($qty, 2)) . ((string) $l['unit'] === 'm2' ? ' m²' : ' ' . $t->t('pcs')), 9.5);
+            $p->textRight($qtyR, $this->y, $t->number(round($qty, 2)) . match ((string) $l['unit']) { 'm2' => ' m²', 'm' => ' m', default => ' ' . $t->t('pcs') }, 9.5);
             $p->textRight($unitR, $this->y, $t->money((int) $l['unitAmount'], $cur), 9.5);
             // A product's row over lines of different VAT rates has no one rate.
             $p->textRight($vatR, $this->y, $l['vatPercent'] === null ? '' : $t->number((float) $l['vatPercent']) . ' %', 9.5);
