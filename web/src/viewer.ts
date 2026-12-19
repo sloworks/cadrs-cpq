@@ -1,5 +1,6 @@
 import type { ExplodeStep } from '../viewer/src/format';
 import { CPQ_PANELS, ViewerApp } from '../viewer/src/ui';
+import { fetchModel, type Progress } from './loading';
 
 /** Data URL budget for the quote picture: the hotel refuses request bodies from about 5 MB (docs/deploy.md). */
 export const SNAPSHOT_MAX_CHARS = 700_000;
@@ -11,26 +12,27 @@ export const SNAPSHOT_MAX_CHARS = 700_000;
 export class Viewer {
   readonly app: ViewerApp;
   private latest = '';
+  private shown = '';
   private cache = new Map<string, Promise<ArrayBuffer>>();
 
   constructor(host: HTMLElement) {
     this.app = new ViewerApp(host, { panels: CPQ_PANELS, ground: true, exposure: 0.62, lang: document.documentElement.lang });
   }
 
-  async show(url: string, explode: ExplodeStep[] = []): Promise<void> {
+  async show(url: string, explode: ExplodeStep[] = [], progress: Progress = () => {}, preparing: () => void = () => {}): Promise<void> {
     this.latest = url;
     let p = this.cache.get(url);
     if (!p) {
-      p = fetch(url).then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.arrayBuffer();
-      });
+      p = fetchModel(url, progress);
       this.cache.set(url, p);
       p.catch(() => this.cache.delete(url));
     }
+    if (this.shown === url) return; // already on screen, e.g. after a language switch
     const glb = await p;
     if (this.latest !== url) return; // a newer choice arrived while loading
+    preparing();
     await this.app.showModel(glb, undefined, explode);
+    this.shown = url;
   }
 
   /**

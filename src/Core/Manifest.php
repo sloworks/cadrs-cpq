@@ -39,6 +39,16 @@ final class Manifest
         return self::fromArray(json_decode($canonical, true, 64, JSON_THROW_ON_ERROR), substr(hash('sha256', $canonical), 0, 16));
     }
 
+    /**
+     * A manifest read back from the database, with the version it was stored under. Hazard: do not
+     * rehash it as fromJson() does; a database that changes characters (a latin1 table turns U+FFFD
+     * into "?") gives another version, whose files the customer page then asks for in vain.
+     */
+    public static function stored(string $json, string $version): self
+    {
+        return self::fromArray(json_decode($json, true, 64, JSON_THROW_ON_ERROR), $version);
+    }
+
     /** The manifest re-encoded, so the upload tool and the admin page's upload of one package get one version. */
     public static function canonical(string $json): string
     {

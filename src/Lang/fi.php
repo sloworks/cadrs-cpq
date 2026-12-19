@@ -120,7 +120,7 @@ return [
     'forbid.priceCode' => 'Hintakoodi {code} hinnoittelee myös tuotteita, joita et omista; pyydä pääkäyttäjää muuttamaan sitä.',
     'forbid.extra' => 'Lisävalinta {code} on yhteinen tai kuuluu tuotteelle, jota et omista; pyydä pääkäyttäjää muuttamaan sitä.',
 
-    'upload.offset' => 'Tämä latauksen osa alkaa tavusta {offset}, mutta palvelimella on {received}. Lähetä tiedosto uudelleen.',
+    'upload.offset' => 'Tämä latauksen osa (tavusta {offset}) kuuluu lataukseen, jota palvelin ei ole aloittanut. Lähetä tiedosto uudelleen.',
     'upload.tooBig' => 'Yli {mb} Mt:n latausta ei oteta vastaan.',
     'upload.noStaged' => 'Osissa lähetettyä latausta ei löytynyt (kesken yli vuorokauden tai jo käytetty). Lähetä tiedosto uudelleen.',
     'upload.badId' => 'Virheellinen latauksen tunnus.',

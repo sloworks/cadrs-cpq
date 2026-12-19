@@ -515,8 +515,15 @@ final class App
     {
         $gz = $file . '.gz';
         if (!is_file($gz)) {
+            // Streamed in 1 MB pieces: gzencode of a whole 70 MB GLB can exceed the hotel's memory limit.
             $tmp = $gz . '.' . bin2hex(random_bytes(4));
-            file_put_contents($tmp, gzencode((string) file_get_contents($file), 9));
+            $in = fopen($file, 'rb');
+            $out = gzopen($tmp, 'wb6');
+            while (!feof($in)) {
+                gzwrite($out, (string) fread($in, 1 << 20));
+            }
+            fclose($in);
+            gzclose($out);
             rename($tmp, $gz);
         }
         return $gz;

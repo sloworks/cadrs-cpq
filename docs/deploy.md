@@ -9,10 +9,10 @@ before upload.
 
 | Limit | Effect | What the CPQ does |
 |---|---|---|
-| Request bodies from about 5 MB (PUT 5 MB, POST 6 MB) get WordPress's 404 page | a large upload or quote request fails with an HTML page | package files go up one by one, and a file (or product.json) over 2 MB goes in 2 MB pieces to `/api/admin/uploads/{id}` that the server puts back together and checks against its sha256 (admin page and `tools/upload-package.php`); the quote picture is kept under 700 000 characters (about 500 KB) and the server refuses over about 1 MB; if the hotel still refuses a quote request, the page sends it again without the picture |
-| `.glb` has no Content-Type and nothing is compressed | models load slower | `api.php` serves package files with their type and gzips GLB and JSON itself (a `.gz` copy beside each stored file, made on first request); `public/.htaccess` sets the `.glb` type and asks for compression of pages and scripts |
+| Request bodies over 1 MiB (1 048 576 bytes) get the web server's HTML 413, on every path, before PHP runs (measured 2026-12-19; PHP's own 32 MB limit never applies; earlier, from about 5 MB, WordPress's 404) | a large upload or quote request fails with an HTML page | package files go up one by one, and a file (or product.json) over 512 KB goes in 512 KB pieces (halved on a 413); the admin page keeps 4 requests going at once to `/api/admin/uploads/{id}` that the server puts back together and checks against its sha256 (admin page and `tools/upload-package.php`); the quote picture is kept under 700 000 characters (about 500 KB) and the server refuses over about 1 MB; if the hotel still refuses a quote request, the page sends it again without the picture |
+| `.glb` has no Content-Type and nothing is compressed | models load slower | `api.php` serves package files with their type and gzips GLB and JSON itself (a `.gz` copy beside each stored file, made on first request in 1 MB pieces, so a large GLB fits the memory limit); `public/.htaccess` sets the `.glb` type and asks for compression of pages and scripts |
 
-Large packages need no hotel settings: no request is over about 2 MB. A file sent in pieces is
+Large packages need no hotel settings: no request is over 512 KB. A file sent in pieces is
 kept in `storage/uploads/` until its last piece arrives (pieces left for a day are removed), so
 the hotel's disk needs room for the biggest file twice while it uploads. Keep GLBs to the
 100-300 KB budget in `docs/package-format.md` anyway, for the customers' page.

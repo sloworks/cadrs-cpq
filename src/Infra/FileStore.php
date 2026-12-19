@@ -60,9 +60,10 @@ final class FileStore
     }
 
     /**
-     * Appends one chunk of a file sent in pieces (hotels refuse request bodies over a few MB) to
-     * the upload $id, which must have received exactly $offset bytes so far; offset 0 starts it
-     * afresh. Returns the bytes received.
+     * Writes one chunk of a file sent in pieces (the hotel refuses request bodies over 1 MiB) at
+     * $offset of the upload $id. Offset 0 starts it afresh, so it must arrive first; the others may
+     * arrive in any order, and the size and sha256 check when the file is used catches a gap.
+     * Returns the size of the upload so far.
      */
     public function appendChunk(string $id, int $offset, string $chunkFile): int
     {
@@ -75,18 +76,21 @@ final class FileStore
             file_put_contents($path, '');
         }
         clearstatcache(true, $path);
-        $have = is_file($path) ? (int) filesize($path) : -1;
-        if ($have !== $offset) {
-            throw new UploadError('upload.offset', ['offset' => $offset, 'received' => max($have, 0)]);
+        if ($offset < 0 || !is_file($path)) {
+            throw new UploadError('upload.offset', ['offset' => $offset]);
         }
         $chunk = (int) filesize($chunkFile);
-        if ($have + $chunk > self::MAX_STAGED) {
+        if ($offset + $chunk > self::MAX_STAGED) {
             @unlink($path);
             throw new UploadError('upload.tooBig', ['mb' => self::MAX_STAGED >> 20]);
         }
         $in = fopen($chunkFile, 'rb');
-        $out = fopen($path, 'ab');
+        $out = fopen($path, 'c+b');
+        flock($out, LOCK_EX);
+        fseek($out, $offset);
         stream_copy_to_stream($in, $out);
+        fflush($out);
+        flock($out, LOCK_UN);
         fclose($in);
         fclose($out);
         clearstatcache(true, $path);

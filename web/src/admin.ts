@@ -34,28 +34,65 @@ const admin = async <T>(method: string, path: string, body?: unknown): Promise<T
 };
 
 /**
- * The largest request body the upload sends whole. sloworks.fi's hotel refuses bodies from about
- * 5 MB (docs/deploy.md), so anything bigger goes up in pieces of this size.
+ * The largest request body the upload sends whole. sloworks.fi's hotel answers 413 to any body over
+ * 1 MiB (measured 2026-12-19, docs/deploy.md), so anything bigger goes up in pieces of this size.
  */
-const CHUNK = 2_000_000;
+const CHUNK = 512 * 1024;
 
-/** Sends `body` to /uploads/{id} in CHUNK pieces (each tried three times) and returns the id. */
+/** Below this a 413 is not about the piece's size, so halving stops. */
+const MIN_CHUNK = 64 * 1024;
+
+/** Requests an upload keeps going at once; more mostly wait on the same connection. */
+const PARALLEL = 4;
+
+/** Runs `fn` when one of the PARALLEL slots is free. */
+const slots = (() => {
+  let free = PARALLEL;
+  const waiting: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (free > 0) free--; else await new Promise<void>((r) => waiting.push(r));
+    try { return await fn(); } finally { const next = waiting.shift(); if (next) next(); else free++; }
+  };
+})();
+
+/** One upload request, tried three times unless the API refused it. */
+const putPiece = async (id: string, at: number, piece: Blob): Promise<void> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await slots(() => admin('PUT', `/uploads/${id}?offset=${at}`, piece));
+      return;
+    } catch (e) {
+      // A refusal by the API (unknown upload, too big) or the hotel (413) won't change on a retry; a lost connection may.
+      if (attempt >= 3 || (e instanceof ApiError && ((!e.refused && e.status < 500) || e.status === 413))) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
+};
+
+/**
+ * Sends `body` to /uploads/{id} in pieces and returns the id. The first piece goes alone, halved on
+ * a 413 down to MIN_CHUNK, and sets the size; the rest go PARALLEL at a time.
+ */
 const sendChunks = async (body: Blob, progress: (sent: number) => void): Promise<string> => {
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  for (let at = 0; at < body.size; at += CHUNK) {
-    const piece = body.slice(at, at + CHUNK);
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await admin('PUT', `/uploads/${id}?offset=${at}`, piece);
-        break;
-      } catch (e) {
-        // A refusal by the API (wrong offset, too big) won't change on a retry; a lost connection may.
-        if (attempt >= 3 || (e instanceof ApiError && !e.refused && e.status < 500)) throw e;
-        await new Promise((r) => setTimeout(r, attempt * 2000));
-      }
+  let size = CHUNK;
+  for (;;) {
+    try {
+      await putPiece(id, 0, body.slice(0, size));
+      break;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 413 && size > MIN_CHUNK)) throw e;
+      size /= 2;
     }
-    progress(Math.min(at + CHUNK, body.size));
   }
+  let sent = Math.min(size, body.size);
+  progress(sent);
+  const rest = [];
+  for (let at = size; at < body.size; at += size) {
+    const piece = body.slice(at, at + size);
+    rest.push(putPiece(id, at, piece).then(() => progress(sent += piece.size)));
+  }
+  await Promise.all(rest);
   return id;
 };
 
@@ -571,31 +608,44 @@ async function productsPage(main: HTMLElement): Promise<void> {
       const extra = [...owners.querySelectorAll<HTMLInputElement>('input:checked')].map((c) => c.value).join(',');
       const query = extra ? [`owners=${encodeURIComponent(extra)}`] : [];
       const manifest = new Blob([pkg.manifest]);
-      if (manifest.size > CHUNK) query.push(`upload=${await sendChunks(manifest, () => {})}`);
-      const start = await admin<{ product: string; version: string; needed: string[] }>('POST', `/packages${query.length ? `?${query.join('&')}` : ''}`, manifest.size > CHUNK ? undefined : pkg.manifest);
+      // A body sent whole that still gets a 413 (a hotel stricter than CHUNK) goes again in pieces.
+      const tooLarge = (e: unknown) => e instanceof ApiError && e.status === 413;
+      let start: { product: string; version: string; needed: string[] };
+      const startChunked = async () => admin<typeof start>('POST', `/packages?${[...query, `upload=${await sendChunks(manifest, () => {})}`].join('&')}`);
+      try {
+        start = manifest.size > CHUNK ? await startChunked()
+          : await admin<typeof start>('POST', `/packages${query.length ? `?${query.join('&')}` : ''}`, pkg.manifest).catch((e) => {
+            if (tooLarge(e)) return startChunked();
+            throw e;
+          });
+      } catch (e) { throw new Error(`product.json: ${(e as Error).message}`); }
       const rel = `/packages/${encodeURIComponent(start.product)}/${encodeURIComponent(start.version)}`;
-      for (const [i, path] of start.needed.entries()) {
-        progress.textContent = t('adm.sending', { n: i + 1, count: start.needed.length, path });
+      let done = 0;
+      const sendFile = async (path: string) => {
+        progress.textContent = t('adm.sending', { n: done + 1, count: start.needed.length, path });
         const bytes = await pkg.read(path);
         const fileUrl = `${rel}/files/${path.split('/').map(encodeURIComponent).join('/')}`;
-        if (bytes.size > CHUNK) {
-          const mb = (n: number) => (n / 1e6).toFixed(1);
+        const mb = (n: number) => (n / 1e6).toFixed(1);
+        const putChunked = async () => {
           const id = await sendChunks(bytes, (sent) => {
-            progress.textContent = t('adm.sendingPart', { n: i + 1, count: start.needed.length, path, sent: mb(sent), total: mb(bytes.size) });
+            progress.textContent = t('adm.sendingPart', { n: done + 1, count: start.needed.length, path, sent: mb(sent), total: mb(bytes.size) });
           });
-          try {
-            await admin('PUT', `${fileUrl}?upload=${id}`);
-          } catch (e) { throw new Error(`${path}: ${(e as Error).message}`); }
-          continue;
-        }
-        const res = await fetch(`/api/admin${fileUrl}`,
-          { method: 'PUT', headers: { 'X-CPQ-Admin': '1', 'Accept-Language': document.documentElement.lang }, body: bytes });
-        if (!res.ok) {
-          const error = (await res.json().catch(() => ({}))).error
-            ?? t('adm.refused', { status: res.status });
-          throw new Error(`${path}: ${error}`);
-        }
-      }
+          await admin('PUT', `${fileUrl}?upload=${id}`);
+        };
+        try {
+          if (bytes.size > CHUNK) await putChunked();
+          else await slots(() => admin('PUT', fileUrl, bytes)).catch((e) => {
+            if (tooLarge(e)) return putChunked();
+            throw e;
+          });
+        } catch (e) { throw new Error(`${path}: ${(e as Error).message}`); }
+        done++;
+      };
+      // Files go PARALLEL at a time (slots() caps the requests); a large file's pieces share the same slots.
+      const queue = [...start.needed];
+      await Promise.all(Array.from({ length: PARALLEL }, async () => {
+        for (let path = queue.shift(); path !== undefined; path = queue.shift()) await sendFile(path);
+      }));
       if (publish.checked) await admin('POST', `${rel}/publish`);
       progress.textContent = '';
       await productsPage(main);

@@ -127,7 +127,7 @@ return [
     'forbid.extra' => 'Extra {code} is shared or belongs to a product you do not own; ask a super admin to change it.',
 
     // Package upload
-    'upload.offset' => 'This part of the upload starts at byte {offset}, but the server has {received}. Send the file again.',
+    'upload.offset' => 'This part of the upload (at byte {offset}) belongs to an upload the server has not started. Send the file again.',
     'upload.tooBig' => 'An upload over {mb} MB is refused.',
     'upload.noStaged' => 'The chunked upload was not found (unfinished for a day, or already used). Send the file again.',
     'upload.badId' => 'Bad upload id.',

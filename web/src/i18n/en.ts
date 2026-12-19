@@ -11,6 +11,8 @@ export const en = {
   'cfg.extras': 'Extras',
   'cfg.included': '{price}, included',
   'cfg.quantity': 'Quantity',
+  'cfg.modelLoading': 'Loading 3D model… {mb} MB',
+  'cfg.modelPreparing': 'Preparing 3D model…',
   'cfg.modelFailed': 'The 3D model could not be loaded.',
   'cfg.room': 'Room',
   'cfg.roomOpen': 'View in a room',
@@ -59,7 +61,7 @@ export const en = {
   'quote.button': 'Accept and order',
 
   // Answers that are not the API's
-  'api.tooLarge': 'The server refused the request (HTTP {status}); it may be too large.',
+  'api.tooLarge': 'The web hotel refused the request (HTTP {status}): it is over the hotel\'s size limit for one request.',
   'api.notReached': '{url} did not reach the CPQ (HTTP {status}, not its JSON); check that public/.htaccess is in the document root (docs/deploy.md).',
 
   // Reading a package in the browser
@@ -165,7 +167,6 @@ export const en = {
 
   'adm.reading': 'Reading the package…',
   'adm.sending': 'Sending {n} of {count}: {path}',
-  'adm.refused': 'the server refused it (HTTP {status})',
   'adm.sendingPart': 'Sending {n} of {count}: {path}, {sent} of {total} MB',
   'adm.uploaded': '{product} {version} uploaded; {count} files sent.',
   'adm.uploadedInUse': '{product} {version} uploaded and in use; {count} files sent.',
