@@ -177,7 +177,7 @@ async function start(): Promise<void> {
   }
 
   function renderBom(c: Conf, r: CheckResult): void {
-    if (!r.bom) { bomBox.replaceChildren(); return; }
+    if (!r.bom || c.cfg.priceLines !== true) { bomBox.replaceChildren(); return; }
     // A part without a part number shows its name; append() wrote undefined as "undefined".
     const rows = r.bom.bom.map((b) => el('tr', {}, el('td', {}, b.partNumber || b.name || ''), el('td', {}, b.description ?? ''), el('td', { class: 'n' }, String(b.quantity ?? 1))));
     bomBox.replaceChildren(el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber || c.cfg.product.name })), el('table', {}, el('tbody', {}, ...rows)));

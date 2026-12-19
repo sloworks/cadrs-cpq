@@ -236,7 +236,7 @@ check($app->handle('PUT', '/api/admin/products/table-basic/price-lines', [], $wr
 check($json($app->handle('GET', '/api/admin/products', [], $session, ''))[0]['priceLines'] === false, 'the admin reads the setting back');
 check($json($app->handle('GET', '/api/products/table-basic', [], [], ''))['priceLines'] === false, 'the page is told');
 $hid = $json($app->handle('POST', '/api/products/table-basic/check', [], [], json_encode($roomItem)));
-check($hid['price']['lines'] === [] && $hid['price']['gross'] === $one['price']['gross'], 'the check gives the total without lines');
+check($hid['price']['lines'] === [] && !isset($hid['bom']) && $hid['price']['gross'] === $one['price']['gross'], 'the check gives the total without lines or parts list');
 check($json($app->handle('POST', '/api/room/check', [], [], json_encode(['items' => [$roomItem]])))['items'][0]['price']['lines'] === [], 'the room check too');
 $r = $app->handle('POST', '/api/products/table-basic/quotes', [], [], json_encode($roomItem + ['quantity' => 2, 'name' => 'B', 'email' => 'b@example.com']));
 $hq = $json($r);

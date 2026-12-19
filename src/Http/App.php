@@ -56,7 +56,7 @@ use Cpq\Infra\UploadError;
  *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
  *   POST /api/admin/products/{id}/delete            the product with its versions and quotes (its owners) -> {deleted, quotes, removedFiles}
  *   PUT  /api/admin/products/{id}/published         {published: bool}: unpublished products are kept but customers neither see nor quote them
- *   PUT  /api/admin/products/{id}/price-lines       {shown: bool}: hidden lines leave customers totals only, on the page and in the quote PDF
+ *   PUT  /api/admin/products/{id}/price-lines       {shown: bool}: hidden lines leave customers totals only, on the page (no parts list either) and in the quote PDF
  *   PUT  /api/admin/products/{id}/owners            {owners: [email]}: at least one, each an existing user
  *   PUT  /api/admin/products/{id}/categories        {categories: [id]}: at least one
  *   GET  /api/admin/categories                      [{id, label, labels, products}] in order
@@ -273,16 +273,19 @@ final class App
     }
 
     /**
-     * A check or quote answer as the customer gets it: without the price lines of a product whose
-     * lines are hidden (Products > Price lines), so the page cannot show them.
+     * A check or quote answer as the customer gets it: without the price lines and the parts list
+     * of a product whose lines are hidden (Products > Price lines), so the page cannot show them.
      *
      * @param array<string,mixed> $result with price?
      * @return array<string,mixed>
      */
     private function forCustomers(array $result, string $productId): array
     {
-        if (isset($result['price']) && !$this->packages->priceLinesShown($productId)) {
-            $result['price']['lines'] = [];
+        if (!$this->packages->priceLinesShown($productId)) {
+            if (isset($result['price'])) {
+                $result['price']['lines'] = [];
+            }
+            unset($result['bom']);
         }
         return $result;
     }
