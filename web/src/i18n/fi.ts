@@ -58,7 +58,7 @@ export const fi: Messages = {
   'quote.agree': 'Hyväksyn tarjouksen ja sen ehdot ja tilaan siinä olevat tuotteet.',
   'quote.button': 'Hyväksy ja tilaa',
 
-  'api.tooLarge': 'Palvelin hylkäsi pyynnön (HTTP {status}); se voi olla liian suuri.',
+  'api.tooLarge': 'Webhotelli hylkäsi pyynnön (HTTP {status}): se ylittää hotellin yhden pyynnön kokorajan.',
   'api.notReached': '{url} ei tavoittanut CPQ:ta (HTTP {status}, ei sen JSONia); tarkista, että public/.htaccess on juurikansiossa (docs/deploy.md).',
 
   'pkg.notObject': 'product.json ei ole JSON-objekti.',
@@ -162,7 +162,6 @@ export const fi: Messages = {
 
   'adm.reading': 'Luetaan pakettia…',
   'adm.sending': 'Lähetetään {n}/{count}: {path}',
-  'adm.refused': 'palvelin hylkäsi sen (HTTP {status})',
   'adm.sendingPart': 'Lähetetään {n}/{count}: {path}, {sent}/{total} Mt',
   'adm.uploaded': '{product} {version} lähetetty; {count} tiedostoa.',
   'adm.uploadedInUse': '{product} {version} lähetetty ja otettu käyttöön; {count} tiedostoa.',

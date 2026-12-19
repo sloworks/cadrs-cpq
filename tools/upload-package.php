@@ -41,9 +41,9 @@ function request(string $method, string $url, string $token, string $body, strin
     return is_array($data) ? $data : [];
 }
 
-// The largest body sent whole: the hotel refuses bodies from about 5 MB (docs/deploy.md), so
+// The largest body sent whole: the hotel answers 413 to bodies over 1 MiB (docs/deploy.md), so
 // bigger ones go to /api/admin/uploads in pieces and the request names the upload instead.
-const CHUNK = 2_000_000;
+const CHUNK = 512 * 1024;
 
 /** Sends $bytes in CHUNK pieces (each tried three times) and returns the upload id. */
 function sendChunks(string $base, string $token, string $bytes): string
