@@ -160,7 +160,8 @@ async function start(): Promise<void> {
     const c = p.currency;
     const named = p.discounts ?? [];
     const listed = named.length > 0 && named.reduce((s, d) => s + d.amount, 0) === p.discount;
-    const lines = conf.cfg.priceLines !== false && p.lines.length
+    // Only a server that knows the setting says true; an older src/ leaves it out and its lines stay hidden.
+    const lines = conf.cfg.priceLines === true && p.lines.length
       ? [el('ul', { class: 'lines' }, ...p.lines.map((l) => el('li', {}, el('span', {}, l.label), ' ', el('span', { class: 'n' }, money(l.net, c)))))]
       : [];
     priceBox.replaceChildren(
