@@ -196,12 +196,12 @@ export class ViewerApp {
     const proj = button(t('perspective'), t('perspectiveTip'), () => {
       c.setProjection(c.projection === 'perspective' ? 'orthographic' : 'perspective');
       proj.textContent = c.projection === 'perspective' ? t('perspective') : t('orthographic');
-    });
+    }, 'cv-proj');
     this.toolbar.append(
       h('span', 'cv-title'),
       this.configSelect,
-      button(t('fit'), t('fitTip'), () => c.fit()),
-      button(t('fitSelection'), t('fitSelectionTip'), () => c.fitSelection()),
+      button(t('fit'), t('fitTip'), () => c.fit(), 'cv-fit'),
+      button(t('fitSelection'), t('fitSelectionTip'), () => c.fitSelection(), 'cv-fit-sel'),
       views, proj,
     );
     if (this.panels.visibility) {
@@ -213,8 +213,11 @@ export class ViewerApp {
       );
     }
     if (this.panels.explode) {
-      const ex = button(t('explode'), t('explodeTip'), () => c.setExplode(c.explode > 0.5 ? 0 : 1, true, true));
-      c.on('explode', () => (ex.textContent = c.explode > 0.5 ? t('assemble') : t('explode')));
+      const ex = button(t('explode'), t('explodeTip'), () => c.setExplode(c.explode > 0.5 ? 0 : 1, true, true), 'cv-explode');
+      c.on('explode', () => {
+        ex.textContent = c.explode > 0.5 ? t('assemble') : t('explode');
+        ex.classList.toggle('cv-exploded', c.explode > 0.5);
+      });
       this.toolbar.append(ex);
     }
     if (this.panels.snapshot) {
@@ -703,8 +706,9 @@ export function h(tag: string, attrs: Attrs = {}, ...kids: (Node | string)[]): H
   return e;
 }
 
-export function button(label: string, title: string, fn: (e: MouseEvent) => void): HTMLButtonElement {
-  const b = h('button', { type: 'button', title }, label) as HTMLButtonElement;
+/** `cls`: a class a host page can style the button by, e.g. as an icon. */
+export function button(label: string, title: string, fn: (e: MouseEvent) => void, cls?: string): HTMLButtonElement {
+  const b = h('button', cls ? { type: 'button', title, class: cls } : { type: 'button', title }, label) as HTMLButtonElement;
   b.addEventListener('click', fn);
   return b;
 }

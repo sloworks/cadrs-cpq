@@ -4,6 +4,7 @@ import { RoomView } from './room';
 import { RECTANGLE_LIMITS, rectangleRoom, type Layout } from './room-layout';
 import { fitJpeg, SNAPSHOT_MAX_CHARS, Viewer } from './viewer';
 import { LoadingBadge } from './loading';
+import { fold, textSizeControl, viewSizeButton } from './phone';
 
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
@@ -71,7 +72,33 @@ async function start(): Promise<void> {
   // Drawn again for the product shown when the room closes.
   const nav = el('div', {}, catalogNav(catalog, productId));
   const stage = el('div', { class: 'stage' }, viewerHost, loading.element);
-  root.append(el('header', { class: 'top' }, title, languageSwitch(relabel)), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, roomPrice, quoteForm)));
+  // Folds and the price bar only show on phones (style.css); elsewhere the page reads as before.
+  const optionsFold = fold('fold-options', t('cfg.options'), true);
+  const extrasFold = fold('fold-extras', t('cfg.extras'), false);
+  const priceFold = fold('fold-price', t('cfg.price'), false, priceBox, bomBox, roomPrice);
+  const quoteFold = fold('fold-quote', t('cfg.quote'), false, quoteForm);
+  const barLabel = el('span', { class: 'bar-label' });
+  const barTotal = el('strong', { class: 'bar-total' });
+  const barDetails = el('button', { type: 'button', 'aria-controls': priceFold.body.id, 'aria-expanded': 'false' }, t('cfg.details'));
+  const barQuote = el('button', { type: 'button', class: 'primary' }, t('cfg.toQuote'));
+  const priceBar = el('div', { class: 'price-bar' }, el('div', { class: 'bar-sum' }, barLabel, barTotal), barDetails, barQuote);
+  priceFold.changed = (open) => barDetails.setAttribute('aria-expanded', String(open));
+  barDetails.addEventListener('click', () => {
+    priceFold.setOpen(!priceFold.isOpen());
+    if (priceFold.isOpen()) priceFold.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  barQuote.addEventListener('click', () => {
+    quoteFold.setOpen(true);
+    quoteFold.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    name.focus({ preventScroll: true });
+  });
+  let productTotal = '', roomTotal = '', roomOpen = false;
+  const showTotal = () => {
+    barLabel.textContent = roomOpen ? t('cfg.roomTotal') : t('cfg.total');
+    barTotal.textContent = roomOpen ? roomTotal : productTotal;
+  };
+  root.append(el('header', { class: 'top' }, title, el('div', { class: 'top-tools' }, textSizeControl(), languageSwitch(relabel))), nav,
+    el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceFold.el, quoteFold.el)), priceBar);
   const viewer = (kept.viewer ??= new Viewer(viewerHost));
   /** Writes the page again in `l` without loading it again; an open room still reloads, as it is not kept. */
   function relabel(l: Lang): void {
@@ -91,22 +118,30 @@ async function start(): Promise<void> {
       if (!open) nav.replaceChildren(catalogNav(catalog, conf.cfg.product.id));
       roomPrice.hidden = !open;
       quoteHint.hidden = !open;
+      roomOpen = open;
+      showTotal();
     },
+    total: (text) => { roomTotal = text; showTotal(); },
     priceBox: roomPrice,
   }, loading) : null;
+  // A view of another shape frames its model (or room) again, else a taller view crops it at the sides.
+  stage.append(viewSizeButton(stage, () => { if (room?.isOpen()) room.frame(); else viewer.app.core.fit(); }));
 
   /** Builds the option pickers for `conf`, and shows its last check or runs one. */
   function showPanel(): void {
     const c = conf;
     title.textContent = c.cfg.product.name;
     document.title = c.cfg.product.name;
-    options.replaceChildren();
+    options.replaceChildren(optionsFold.el, extrasFold.el);
+    optionsFold.body.replaceChildren();
+    extrasFold.body.replaceChildren();
+    extrasFold.el.hidden = true;
     const controls = new Map<string, HTMLElement>();
     for (const input of c.cfg.inputs) {
       const field = el('fieldset', {}, el('legend', {}, input.label + (input.unit ? ` (${unit(input.unit)})` : '')));
       field.append(control(input, c.values, () => { markAvailability(c, controls); update(c); }));
       controls.set(input.id, field);
-      options.append(field);
+      optionsFold.body.append(field);
     }
     if (c.cfg.options.length && c.cfg.currency) {
       const field = el('fieldset', { class: 'extras' }, el('legend', {}, t('cfg.extras')));
@@ -121,7 +156,8 @@ async function start(): Promise<void> {
         box.addEventListener('change', () => { if (box.checked) c.extras.add(o.code); else c.extras.delete(o.code); update(c); });
         field.append(el('label', {}, box, ` ${o.label} `, el('span', { class: 'sub' }, `+${money(o.amount, c.cfg.currency)}`)));
       }
-      options.append(field);
+      extrasFold.body.append(field);
+      extrasFold.el.hidden = false;
     }
     const q = el('input', { type: 'number', min: '1', value: String(c.quantity) }) as HTMLInputElement;
     q.addEventListener('change', () => { c.quantity = Math.max(1, +q.value || 1); update(c); });
@@ -164,6 +200,8 @@ async function start(): Promise<void> {
       status.textContent = r.messages.join(' ');
       priceBox.replaceChildren();
       bomBox.replaceChildren();
+      productTotal = '–';
+      showTotal();
       return;
     }
     status.textContent = '';
@@ -174,6 +212,8 @@ async function start(): Promise<void> {
 
   function renderPrice(conf: Conf, r: CheckResult): void {
     const p = r.price;
+    productTotal = p ? money(p.gross, p.currency) : t('cfg.priceOnRequest');
+    showTotal();
     if (!p) { priceBox.replaceChildren(el('p', {}, t('cfg.priceOnRequest'))); return; }
     const c = p.currency;
     const named = p.discounts ?? [];
@@ -266,6 +306,8 @@ interface RoomHost {
   /** Makes `c` the one the panel edits. */
   select(c: Conf): void;
   opened(open: boolean): void;
+  /** The room's total as the phone's price bar shows it. */
+  total(text: string): void;
   priceBox: HTMLElement;
 }
 
@@ -283,6 +325,8 @@ interface RoomMode {
   picture(): string | null;
   /** Opens the room with a saved layout's room and products in place of what it held. */
   load(layout: Layout): Promise<void>;
+  /** Frames the whole room in the view again. */
+  frame(): void;
 }
 
 function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, host: RoomHost, loading: LoadingBadge): RoomMode {
@@ -301,14 +345,16 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   };
   const width = number(...RECTANGLE_LIMITS.width, 5, t('cfg.roomWidth'));
   const length = number(...RECTANGLE_LIMITS.length, 6, t('cfg.roomLength'));
-  const floor = el('input', { type: 'color', value: start.floorColor }) as HTMLInputElement;
-  const walls = el('input', { type: 'color', value: start.wallColor }) as HTMLInputElement;
+  const floor = el('input', { type: 'color', value: start.floorColor, 'aria-label': t('cfg.roomFloor') }) as HTMLInputElement;
+  const walls = el('input', { type: 'color', value: start.wallColor, 'aria-label': t('cfg.roomWalls') }) as HTMLInputElement;
+  // On phones the words are read out but not shown, and the buttons show an icon (style.css .ico).
+  const words = (text: string) => el('span', { class: 'txt' }, text);
   const shape = () => rectangleRoom(+width.value, +length.value, floor.value, walls.value);
   // Grouped by category, as the category tabs; a product in two categories is under both.
   const names = new Map(host.catalog.products.map((p) => [p.id, p.name]));
   const groups = host.catalog.categories.filter((c) => c.products.some((id) => names.has(id)));
   // A short list that opens with its categories folded, in place of a select that lists every product.
-  const addButton = el('button', { type: 'button', 'aria-expanded': 'false' }, `+ ${t('cfg.roomAdd')}`);
+  const addButton = el('button', { type: 'button', class: 'ico ico-add', 'aria-expanded': 'false' }, words(`+ ${t('cfg.roomAdd')}`));
   const pick = (id: string) => {
     const b = el('button', { type: 'button', class: 'link' }, names.get(id) ?? id);
     b.addEventListener('click', () => { openAdd(false); addProduct(id); });
@@ -327,16 +373,16 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   addButton.addEventListener('click', () => openAdd(addList.hidden !== false));
   document.addEventListener('pointerdown', (e) => { if (!add.contains(e.target as Node)) openAdd(false); });
   add.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openAdd(false); addButton.focus(); } });
-  const copy = el('button', { type: 'button' }, t('cfg.roomCopy'));
-  const remove = el('button', { type: 'button', title: 'Delete' }, t('cfg.roomRemove'));
-  const turnLeft = el('button', { type: 'button', title: 'Q' }, '⟲ ', t('cfg.roomTurnLeft'));
-  const turnRight = el('button', { type: 'button', title: 'E' }, t('cfg.roomTurnRight'), ' ⟳');
+  const copy = el('button', { type: 'button', class: 'ico ico-copy' }, words(t('cfg.roomCopy')));
+  const remove = el('button', { type: 'button', class: 'ico ico-remove', title: 'Delete' }, words(t('cfg.roomRemove')));
+  const turnLeft = el('button', { type: 'button', class: 'ico ico-left', title: 'Q' }, words(`⟲ ${t('cfg.roomTurnLeft')}`));
+  const turnRight = el('button', { type: 'button', class: 'ico ico-right', title: 'E' }, words(`${t('cfg.roomTurnRight')} ⟳`));
   const bar = el('div', { class: 'room-bar' },
-    el('label', {}, `${t('cfg.roomWidth')} `, width), el('label', {}, `${t('cfg.roomLength')} `, length),
-    el('label', {}, `${t('cfg.roomFloor')} `, floor), el('label', {}, `${t('cfg.roomWalls')} `, walls),
+    el('label', {}, words(`${t('cfg.roomWidth')} `), width), el('label', { class: 'by' }, words(`${t('cfg.roomLength')} `), length),
+    el('label', { title: t('cfg.roomFloor') }, words(`${t('cfg.roomFloor')} `), floor), el('label', { title: t('cfg.roomWalls') }, words(`${t('cfg.roomWalls')} `), walls),
     add, copy, remove, turnLeft, turnRight);
   const box = el('div', { class: 'room', hidden: '' }, canvasHost, bar, el('p', { class: 'room-hint' }, t('cfg.roomHint')), msg);
-  const toggle = el('button', { type: 'button', class: 'room-toggle', 'aria-pressed': 'false' }, t('cfg.roomOpen'));
+  const toggle = el('button', { type: 'button', class: 'room-toggle', 'aria-pressed': 'false', title: t('cfg.roomOpen') }, t('cfg.roomOpen'));
   stage.append(box, toggle);
 
   const say = (text: string) => { msg.textContent = text; };
@@ -412,7 +458,7 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
 
   function show(open: boolean, withCurrent = true): void {
     box.hidden = !open;
-    toggle.textContent = open ? t('cfg.roomClose') : t('cfg.roomOpen');
+    toggle.textContent = toggle.title = open ? t('cfg.roomClose') : t('cfg.roomOpen');
     toggle.setAttribute('aria-pressed', String(open));
     host.opened(open);
     if (open && !view) {
@@ -451,7 +497,7 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   function renderPrice(): void {
     const box = host.priceBox;
     const list = [...items];
-    if (!list.length) { box.replaceChildren(el('h2', {}, t('cfg.roomPrice')), el('p', { class: 'sub' }, t('cfg.roomEmpty'))); return; }
+    if (!list.length) { host.total(''); box.replaceChildren(el('h2', {}, t('cfg.roomPrice')), el('p', { class: 'sub' }, t('cfg.roomEmpty'))); return; }
     const rows = list.map(([id, c], i) => {
       const p = priced?.items[i]?.price;
       const row = el('li', { class: id === view?.selected ? 'on' : '' },
@@ -461,6 +507,7 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
       return row;
     });
     const total = priced?.total;
+    host.total(total ? money(total.gross, total.currency) : t('cfg.roomNoTotal'));
     box.replaceChildren(el('h2', {}, t('cfg.roomPrice')), el('ul', {}, ...rows),
       total ? el('div', { class: 'total' }, money(total.gross, total.currency)) : el('p', { class: 'sub' }, t('cfg.roomNoTotal')),
       ...(total ? [el('div', { class: 'sub' }, t('cfg.netVat', { net: money(total.net - total.discount, total.currency), vat: money(total.vat, total.currency) }))] : []));
@@ -474,6 +521,7 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
       refreshPrice();
     },
     isOpen: () => box.hidden === false,
+    frame: () => view?.frameRoom(),
     quoteBody() {
       if (!view) return null;
       const list = [...items].flatMap(([id, c]) => {
