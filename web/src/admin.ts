@@ -24,13 +24,39 @@ const admin = async <T>(method: string, path: string, body?: unknown): Promise<T
     return await call<T>(`/api/admin${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', 'X-CPQ-Admin': '1' },
-      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      body: body === undefined ? undefined : typeof body === 'string' || body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch (e) {
     // A 401 on /login or /setup is a wrong password, not an ended session.
     if (e instanceof ApiError && e.status === 401 && me?.signedIn && path !== '/login' && path !== '/setup') signedOut(t('adm.sessionEnded'));
     throw e;
   }
+};
+
+/**
+ * The largest request body the upload sends whole. sloworks.fi's hotel refuses bodies from about
+ * 5 MB (docs/deploy.md), so anything bigger goes up in pieces of this size.
+ */
+const CHUNK = 2_000_000;
+
+/** Sends `body` to /uploads/{id} in CHUNK pieces (each tried three times) and returns the id. */
+const sendChunks = async (body: Blob, progress: (sent: number) => void): Promise<string> => {
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  for (let at = 0; at < body.size; at += CHUNK) {
+    const piece = body.slice(at, at + CHUNK);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await admin('PUT', `/uploads/${id}?offset=${at}`, piece);
+        break;
+      } catch (e) {
+        // A refusal by the API (wrong offset, too big) won't change on a retry; a lost connection may.
+        if (attempt >= 3 || (e instanceof ApiError && !e.refused && e.status < 500)) throw e;
+        await new Promise((r) => setTimeout(r, attempt * 2000));
+      }
+    }
+    progress(Math.min(at + CHUNK, body.size));
+  }
+  return id;
 };
 
 interface Me {
@@ -539,16 +565,30 @@ async function productsPage(main: HTMLElement): Promise<void> {
       progress.textContent = t('adm.reading');
       const pkg = await read();
       const extra = [...owners.querySelectorAll<HTMLInputElement>('input:checked')].map((c) => c.value).join(',');
-      const start = await admin<{ product: string; version: string; needed: string[] }>('POST', `/packages${extra ? `?owners=${encodeURIComponent(extra)}` : ''}`, pkg.manifest);
+      const query = extra ? [`owners=${encodeURIComponent(extra)}`] : [];
+      const manifest = new Blob([pkg.manifest]);
+      if (manifest.size > CHUNK) query.push(`upload=${await sendChunks(manifest, () => {})}`);
+      const start = await admin<{ product: string; version: string; needed: string[] }>('POST', `/packages${query.length ? `?${query.join('&')}` : ''}`, manifest.size > CHUNK ? undefined : pkg.manifest);
       const rel = `/packages/${encodeURIComponent(start.product)}/${encodeURIComponent(start.version)}`;
       for (const [i, path] of start.needed.entries()) {
         progress.textContent = t('adm.sending', { n: i + 1, count: start.needed.length, path });
         const bytes = await pkg.read(path);
-        const res = await fetch(`/api/admin${rel}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
+        const fileUrl = `${rel}/files/${path.split('/').map(encodeURIComponent).join('/')}`;
+        if (bytes.size > CHUNK) {
+          const mb = (n: number) => (n / 1e6).toFixed(1);
+          const id = await sendChunks(bytes, (sent) => {
+            progress.textContent = t('adm.sendingPart', { n: i + 1, count: start.needed.length, path, sent: mb(sent), total: mb(bytes.size) });
+          });
+          try {
+            await admin('PUT', `${fileUrl}?upload=${id}`);
+          } catch (e) { throw new Error(`${path}: ${(e as Error).message}`); }
+          continue;
+        }
+        const res = await fetch(`/api/admin${fileUrl}`,
           { method: 'PUT', headers: { 'X-CPQ-Admin': '1', 'Accept-Language': document.documentElement.lang }, body: bytes });
         if (!res.ok) {
           const error = (await res.json().catch(() => ({}))).error
-            ?? t('adm.refused', { status: res.status }) + (bytes.size > 4_000_000 ? t('adm.overLimit', { mb: (bytes.size / 1e6).toFixed(1) }) : '');
+            ?? t('adm.refused', { status: res.status });
           throw new Error(`${path}: ${error}`);
         }
       }

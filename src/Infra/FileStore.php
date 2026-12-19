@@ -6,6 +6,9 @@ namespace Cpq\Infra;
 /** Stores package files by SHA-256 under a directory outside the web root. */
 final class FileStore
 {
+    /** The largest file sent in chunks: far above any package file, so a runaway upload stops. */
+    public const MAX_STAGED = 1 << 30;
+
     public function __construct(private readonly string $dir)
     {
     }
@@ -53,6 +56,73 @@ final class FileStore
         if (!copy($tmpFile, $partial) || !rename($partial, $target)) {
             @unlink($partial);
             throw new \RuntimeException('Cannot write the file to storage.');
+        }
+    }
+
+    /**
+     * Appends one chunk of a file sent in pieces (hotels refuse request bodies over a few MB) to
+     * the upload $id, which must have received exactly $offset bytes so far; offset 0 starts it
+     * afresh. Returns the bytes received.
+     */
+    public function appendChunk(string $id, int $offset, string $chunkFile): int
+    {
+        $path = $this->stagedPath($id);
+        if ($offset === 0) {
+            $this->sweepStaged();
+            if (!is_dir(dirname($path)) && !mkdir(dirname($path), 0775, true) && !is_dir(dirname($path))) {
+                throw new \RuntimeException('Cannot create storage folder.');
+            }
+            file_put_contents($path, '');
+        }
+        clearstatcache(true, $path);
+        $have = is_file($path) ? (int) filesize($path) : -1;
+        if ($have !== $offset) {
+            throw new UploadError('upload.offset', ['offset' => $offset, 'received' => max($have, 0)]);
+        }
+        $chunk = (int) filesize($chunkFile);
+        if ($have + $chunk > self::MAX_STAGED) {
+            @unlink($path);
+            throw new UploadError('upload.tooBig', ['mb' => self::MAX_STAGED >> 20]);
+        }
+        $in = fopen($chunkFile, 'rb');
+        $out = fopen($path, 'ab');
+        stream_copy_to_stream($in, $out);
+        fclose($in);
+        fclose($out);
+        clearstatcache(true, $path);
+        return (int) filesize($path);
+    }
+
+    /** The file the chunks of upload $id were put together in, refused if there is none. */
+    public function staged(string $id): string
+    {
+        $path = $this->stagedPath($id);
+        if (!is_file($path)) {
+            throw new UploadError('upload.noStaged');
+        }
+        return $path;
+    }
+
+    public function dropStaged(string $id): void
+    {
+        @unlink($this->stagedPath($id));
+    }
+
+    private function stagedPath(string $id): string
+    {
+        if (!preg_match('/^[0-9a-f]{16,64}$/', $id)) {
+            throw new UploadError('upload.badId');
+        }
+        return $this->dir . '/uploads/' . $id . '.part';
+    }
+
+    /** Removes uploads left unfinished for a day (a closed tab, a lost connection). */
+    private function sweepStaged(): void
+    {
+        foreach (glob($this->dir . '/uploads/*.part') ?: [] as $old) {
+            if (filemtime($old) < time() - 86400) {
+                @unlink($old);
+            }
         }
     }
 

@@ -41,10 +41,36 @@ function request(string $method, string $url, string $token, string $body, strin
     return is_array($data) ? $data : [];
 }
 
+// The largest body sent whole: the hotel refuses bodies from about 5 MB (docs/deploy.md), so
+// bigger ones go to /api/admin/uploads in pieces and the request names the upload instead.
+const CHUNK = 2_000_000;
+
+/** Sends $bytes in CHUNK pieces (each tried three times) and returns the upload id. */
+function sendChunks(string $base, string $token, string $bytes): string
+{
+    $id = bin2hex(random_bytes(16));
+    for ($at = 0; $at < strlen($bytes); $at += CHUNK) {
+        for ($try = 1; ; $try++) {
+            try {
+                request('PUT', "$base/api/admin/uploads/$id?offset=$at", $token, substr($bytes, $at, CHUNK), 'application/octet-stream');
+                break;
+            } catch (RuntimeException $e) {
+                if ($try >= 3) {
+                    throw $e;
+                }
+                sleep($try * 2);
+            }
+        }
+    }
+    return $id;
+}
+
 require __DIR__ . '/../src/bootstrap.php';
 $package = new Cpq\Infra\PackageSource($source);
 $manifest = $package->manifest();
-$start = request('POST', "$base/api/admin/packages", $token, $manifest, 'application/json');
+$start = strlen($manifest) > CHUNK
+    ? request('POST', "$base/api/admin/packages?upload=" . sendChunks($base, $token, $manifest), $token, '', 'application/json')
+    : request('POST', "$base/api/admin/packages", $token, $manifest, 'application/json');
 $product = $start['product'];
 $version = $start['version'];
 $needed = $start['needed'];
@@ -53,6 +79,10 @@ echo "$product $version: " . count($needed) . " files to send\n";
 foreach ($needed as $i => $path) {
     $bytes = $package->read($path);
     $url = "$base/api/admin/packages/" . rawurlencode($product) . '/' . rawurlencode($version) . '/files/' . implode('/', array_map('rawurlencode', explode('/', $path)));
+    if (strlen($bytes) > CHUNK) {
+        $r = request('PUT', "$url?upload=" . sendChunks($base, $token, $bytes), $token, '', 'application/octet-stream');
+        continue;
+    }
     for ($try = 1; ; $try++) {
         try {
             $r = request('PUT', $url, $token, $bytes, 'application/octet-stream');

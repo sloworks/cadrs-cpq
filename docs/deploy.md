@@ -9,11 +9,13 @@ before upload.
 
 | Limit | Effect | What the CPQ does |
 |---|---|---|
-| Request bodies from about 5 MB (PUT 5 MB, POST 6 MB) get WordPress's 404 page | a large upload or quote request fails with an HTML page | package files go up one by one (GLBs are 20-300 KB); the quote picture is kept under 700 000 characters (about 500 KB) and the server refuses over about 1 MB; if the hotel still refuses a quote request, the page sends it again without the picture; the admin page names an oversize package file |
+| Request bodies from about 5 MB (PUT 5 MB, POST 6 MB) get WordPress's 404 page | a large upload or quote request fails with an HTML page | package files go up one by one, and a file (or product.json) over 2 MB goes in 2 MB pieces to `/api/admin/uploads/{id}` that the server puts back together and checks against its sha256 (admin page and `tools/upload-package.php`); the quote picture is kept under 700 000 characters (about 500 KB) and the server refuses over about 1 MB; if the hotel still refuses a quote request, the page sends it again without the picture |
 | `.glb` has no Content-Type and nothing is compressed | models load slower | `api.php` serves package files with their type and gzips GLB and JSON itself (a `.gz` copy beside each stored file, made on first request); `public/.htaccess` sets the `.glb` type and asks for compression of pages and scripts |
 
-A single package file over about 4 MB will not upload here; keep GLBs to the 100-300 KB budget
-in `docs/package-format.md`.
+Large packages need no hotel settings: no request is over about 2 MB. A file sent in pieces is
+kept in `storage/uploads/` until its last piece arrives (pieces left for a day are removed), so
+the hotel's disk needs room for the biggest file twice while it uploads. Keep GLBs to the
+100-300 KB budget in `docs/package-format.md` anyway, for the customers' page.
 
 ## Where it goes
 

@@ -166,7 +166,7 @@ export const en = {
   'adm.reading': 'Reading the package…',
   'adm.sending': 'Sending {n} of {count}: {path}',
   'adm.refused': 'the server refused it (HTTP {status})',
-  'adm.overLimit': "; at {mb} MB it is likely over the hotel's request limit",
+  'adm.sendingPart': 'Sending {n} of {count}: {path}, {sent} of {total} MB',
   'adm.uploaded': '{product} {version} uploaded; {count} files sent.',
   'adm.uploadedInUse': '{product} {version} uploaded and in use; {count} files sent.',
   'adm.editLabels': 'Edit labels',

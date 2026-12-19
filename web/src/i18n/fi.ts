@@ -163,7 +163,7 @@ export const fi: Messages = {
   'adm.reading': 'Luetaan pakettia…',
   'adm.sending': 'Lähetetään {n}/{count}: {path}',
   'adm.refused': 'palvelin hylkäsi sen (HTTP {status})',
-  'adm.overLimit': '; {mb} Mt on luultavasti yli palveluntarjoajan pyyntörajan',
+  'adm.sendingPart': 'Lähetetään {n}/{count}: {path}, {sent}/{total} Mt',
   'adm.uploaded': '{product} {version} lähetetty; {count} tiedostoa.',
   'adm.uploadedInUse': '{product} {version} lähetetty ja otettu käyttöön; {count} tiedostoa.',
   'adm.editLabels': 'Muokkaa nimiä',

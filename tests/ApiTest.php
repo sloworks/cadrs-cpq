@@ -57,6 +57,29 @@ check(count($again['needed']) === count($m['files']) - 10, 'resume asks only for
 $r = $app->handle('PUT', "/api/admin/packages/table-basic/$version/files/{$again['needed'][0]}", [], $admin, 'not the file');
 check($r->status === 422, 'wrong bytes refused');
 
+// A body too large for the hotel goes up in chunks, then the request names the upload.
+$chunked = function (string $bytes, int $parts) use ($app, $admin, $json): string {
+    $id = bin2hex(random_bytes(16));
+    $size = (int) ceil(strlen($bytes) / $parts);
+    for ($at = 0; $at < strlen($bytes); $at += $size) {
+        $r = $app->handle('PUT', "/api/admin/uploads/$id", ['offset' => (string) $at], $admin, substr($bytes, $at, $size));
+        check($r->status === 200 && $json($r)['received'] === min($at + $size, strlen($bytes)), "chunk at $at received");
+    }
+    return $id;
+};
+$id = $chunked($manifest, 3);
+check(count($json($app->handle('POST', '/api/admin/packages', ['upload' => $id], $admin, ''))['needed']) === count($again['needed']), 'a chunked manifest starts the same upload');
+check($app->handle('POST', '/api/admin/packages', ['upload' => $id], $admin, '')->status === 422, 'a used upload is gone');
+$path = $again['needed'][0];
+$bytes = file_get_contents("$pkg/$path");
+$id = bin2hex(random_bytes(16));
+$app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '0'], $admin, substr($bytes, 0, 5));
+check($app->handle('PUT', "/api/admin/uploads/$id", ['offset' => '3'], $admin, substr($bytes, 3))->status === 422, 'a chunk at the wrong offset is refused');
+check($app->handle('PUT', '/api/admin/uploads/NOT-HEX', ['offset' => '0'], $admin, 'x')->status !== 200, 'a bad upload id is refused');
+$id = $chunked($bytes, 4);
+$r = $json($app->handle('PUT', "/api/admin/packages/table-basic/$version/files/$path", ['upload' => $id], $admin, ''));
+check($r['remaining'] === count($again['needed']) - 1, 'a file sent in chunks is stored');
+
 check($app->handle('POST', "/api/admin/packages/table-basic/$version/publish", [], $admin, '')->status === 422, 'cannot publish while uploading');
 foreach ($again['needed'] as $path) {
     $last = $json($app->handle('PUT', "/api/admin/packages/table-basic/$version/files/$path", [], $admin, file_get_contents("$pkg/$path")));
