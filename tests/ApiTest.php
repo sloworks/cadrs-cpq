@@ -94,6 +94,11 @@ foreach ($again['needed'] as $path) {
 check($last['status'] === 'ready' && $last['remaining'] === 0, 'version ready after all files');
 check($app->handle('POST', "/api/admin/packages/table-basic/$version/publish", [], $admin, '')->status === 200, 'publish');
 
+// A database that changes characters in the stored manifest (latin1 turns U+FFFD into "?") keeps the version.
+$db->prepare("UPDATE package_versions SET manifest_json = REPLACE(manifest_json, '\"name\":', '\"name\":\"?\",\"was\":') WHERE product_id = 'table-basic' AND version = ?")->execute([$version]);
+$cfg = $json($app->handle('GET', '/api/products/table-basic', [], [], ''));
+check(($cfg['product']['version'] ?? null) === $version, 'a manifest changed by the database keeps its stored version');
+
 check($json($app->handle('POST', '/api/admin/packages', [], $admin, $manifest))['version'] === $version, 'the same manifest is the same version');
 $pretty = $app->handle('POST', '/api/admin/packages', [], $admin, json_encode(json_decode($manifest), JSON_PRETTY_PRINT));
 check($pretty->status === 200 && $json($pretty)['version'] === $version, 'the same manifest written another way is the same version');
