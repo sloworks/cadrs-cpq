@@ -69,3 +69,6 @@ CREATE TABLE IF NOT EXISTS quote_items (
   price_json       TEXT         NOT NULL,
   PRIMARY KEY (quote_id, position)
 );
+
+-- 10. Price lines shown or hidden per product (2026-12-19, Products > Price lines).
+ALTER TABLE products ADD COLUMN IF NOT EXISTS price_lines SMALLINT NOT NULL DEFAULT 1;

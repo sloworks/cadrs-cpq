@@ -203,6 +203,7 @@ package carries it. Its steps so far:
 | 7 | 2026-12-18 | unpublished products, hidden extras, discounts per product or category |
 | 8 | 2026-12-18b | idle sign-out: the sessions' last activity |
 | 9 | 2026-12-18e | room quotes: `quotes.room_json` and the `quote_items` table |
+| 10 | 2026-12-19 | price lines shown or hidden per product: `products.price_lines` |
 
 Each update package also bumps the `?v=` on the pages' scripts and styles, so browsers fetch the new
 ones; a page still acting old after an update wants a hard refresh (Ctrl+F5).

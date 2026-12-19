@@ -57,7 +57,7 @@ async function start(): Promise<void> {
   const status = el('p', { class: 'status', role: 'status' });
   const priceBox = el('div', { class: 'price' });
   const roomPrice = el('div', { class: 'room-price', hidden: '' });
-  const bomBox = el('details', { class: 'bom' });
+  const bomBox = el('div', { class: 'bom' });
   const quoteForm = el('form', { class: 'quote' });
   // Drawn again for the product shown when the room closes.
   const nav = el('div', {}, catalogNav(catalog, productId));
@@ -150,17 +150,22 @@ async function start(): Promise<void> {
     }
     status.textContent = '';
     if (r.modelUrl) viewer.show(r.modelUrl, r.explode ?? []).catch(() => (status.textContent = t('cfg.modelFailed')));
-    renderPrice(r);
+    renderPrice(c, r);
     renderBom(c, r);
   }
 
-  function renderPrice(r: CheckResult): void {
+  function renderPrice(conf: Conf, r: CheckResult): void {
     const p = r.price;
     if (!p) { priceBox.replaceChildren(el('p', {}, t('cfg.priceOnRequest'))); return; }
     const c = p.currency;
     const named = p.discounts ?? [];
     const listed = named.length > 0 && named.reduce((s, d) => s + d.amount, 0) === p.discount;
+    // Only a server that knows the setting says true; an older src/ leaves it out and its lines stay hidden.
+    const lines = conf.cfg.priceLines === true && p.lines.length
+      ? [el('ul', { class: 'lines' }, ...p.lines.map((l) => el('li', {}, el('span', {}, l.label), ' ', el('span', { class: 'n' }, money(l.net, c)))))]
+      : [];
     priceBox.replaceChildren(
+      ...lines,
       el('div', { class: 'total' }, money(p.gross, c)),
       el('div', { class: 'sub' }, t('cfg.netVat', { net: money(p.net - p.discount, c), vat: money(p.vat, c) })
         + (p.discount && !listed ? ` ${t('cfg.discount', { discount: money(p.discount, c) })}` : '')),
@@ -173,9 +178,14 @@ async function start(): Promise<void> {
 
   function renderBom(c: Conf, r: CheckResult): void {
     if (!r.bom) { bomBox.replaceChildren(); return; }
+    // Hidden price lines leave the configuration's code without its parts.
+    if (c.cfg.priceLines !== true || !r.bom.bom.length) {
+      bomBox.replaceChildren(...(r.bom.partNumber ? [el('p', { class: 'code' }, r.bom.partNumber)] : []));
+      return;
+    }
     // A part without a part number shows its name; append() wrote undefined as "undefined".
     const rows = r.bom.bom.map((b) => el('tr', {}, el('td', {}, b.partNumber || b.name || ''), el('td', {}, b.description ?? ''), el('td', { class: 'n' }, String(b.quantity ?? 1))));
-    bomBox.replaceChildren(el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber || c.cfg.product.name })), el('table', {}, el('tbody', {}, ...rows)));
+    bomBox.replaceChildren(el('details', {}, el('summary', {}, t('cfg.parts', { partNumber: r.bom.partNumber || c.cfg.product.name })), el('table', {}, el('tbody', {}, ...rows))));
   }
 
   const name = el('input', { name: 'name', required: '', autocomplete: 'name', placeholder: t('cfg.name') });
@@ -279,10 +289,26 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
   // Grouped by category, as the category tabs; a product in two categories is under both.
   const names = new Map(host.catalog.products.map((p) => [p.id, p.name]));
   const groups = host.catalog.categories.filter((c) => c.products.some((id) => names.has(id)));
-  const add = el('select', { 'aria-label': t('cfg.roomAdd') }, el('option', { value: '' }, `+ ${t('cfg.roomAdd')}`),
+  // A short list that opens with its categories folded, in place of a select that lists every product.
+  const addButton = el('button', { type: 'button', 'aria-expanded': 'false' }, `+ ${t('cfg.roomAdd')}`);
+  const pick = (id: string) => {
+    const b = el('button', { type: 'button', class: 'link' }, names.get(id) ?? id);
+    b.addEventListener('click', () => { openAdd(false); addProduct(id); });
+    return b;
+  };
+  const addList = el('div', { class: 'room-add-list', hidden: '' },
     ...(groups.length > 1
-      ? groups.map((c) => el('optgroup', { label: c.name }, ...c.products.filter((id) => names.has(id)).map((id) => el('option', { value: id }, names.get(id)!))))
-      : host.catalog.products.map((p) => el('option', { value: p.id }, p.name)))) as HTMLSelectElement;
+      ? groups.map((c) => el('details', {}, el('summary', {}, c.name), ...c.products.filter((id) => names.has(id)).map(pick)))
+      : host.catalog.products.map((p) => pick(p.id))));
+  const add = el('div', { class: 'room-add' }, addButton, addList);
+  const openAdd = (open: boolean) => {
+    addList.hidden = !open;
+    addButton.setAttribute('aria-expanded', String(open));
+    if (open) for (const d of addList.querySelectorAll('details')) d.open = false;
+  };
+  addButton.addEventListener('click', () => openAdd(addList.hidden !== false));
+  document.addEventListener('pointerdown', (e) => { if (!add.contains(e.target as Node)) openAdd(false); });
+  add.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openAdd(false); addButton.focus(); } });
   const copy = el('button', { type: 'button' }, t('cfg.roomCopy'));
   const remove = el('button', { type: 'button', title: 'Delete' }, t('cfg.roomRemove'));
   const turnLeft = el('button', { type: 'button', title: 'Q' }, '⟲ ', t('cfg.roomTurnLeft'));
@@ -334,12 +360,9 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
     refreshPrice();
   }
 
-  add.addEventListener('change', async () => {
-    const pid = add.value;
-    add.value = '';
-    if (!pid) return;
+  async function addProduct(pid: string): Promise<void> {
     try { await addConf(host.newConf(await host.getConfig(pid))); } catch (e) { say((e as Error).message); }
-  });
+  }
   copy.addEventListener('click', () => {
     const id = view?.selected, c = id ? items.get(id) : null;
     if (!view || !id || !c) return;

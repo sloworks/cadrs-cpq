@@ -40,7 +40,6 @@ export class RoomView extends EventTarget {
   private walls: { mesh: THREE.Mesh; outward: THREE.Vector3; centre: THREE.Vector3 }[] = [];
   private floorMesh: THREE.Mesh | null = null;
   private outlineSel = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1d6fd8, depthTest: false }));
-  private sun = new THREE.DirectionalLight(0xffffff, 1.6);
   private loader = new GLTFLoader();
   private cache = new Map<string, Promise<ArrayBuffer>>();
   private raycaster = new THREE.Raycaster();
@@ -56,18 +55,14 @@ export class RoomView extends EventTarget {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // The product view's light (Viewer: RoomEnvironment, exposure 0.62); a sun on top made the room too light.
     this.renderer.toneMappingExposure = 0.62;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.background = new THREE.Color(0xf4f4f2);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0005;
-    this.scene.add(this.sun, this.sun.target, this.roomGroup);
+    this.scene.add(this.roomGroup);
     this.outlineSel.renderOrder = 1000;
     this.outlineSel.visible = false;
     this.scene.add(this.outlineSel);
@@ -122,7 +117,6 @@ export class RoomView extends EventTarget {
     const shape = new THREE.Shape(room.outline.map(([x, z]) => new THREE.Vector2(x, -z)));
     this.floorMesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), this.floorMat);
     this.floorMesh.rotation.x = -Math.PI / 2;
-    this.floorMesh.receiveShadow = true;
     this.roomGroup.add(this.floorMesh);
 
     const ccw = signedArea(room.outline) > 0;
@@ -136,17 +130,9 @@ export class RoomView extends EventTarget {
       const centre = new THREE.Vector3((a[0] + b[0]) / 2, w.height / 2, (a[1] + b[1]) / 2).addScaledVector(outward, WALL_THICKNESS / 2);
       mesh.position.copy(centre);
       mesh.rotation.y = -Math.atan2(dz, dx);
-      mesh.receiveShadow = true;
       this.roomGroup.add(mesh);
       this.walls.push({ mesh, outward, centre });
     }
-
-    const [x0, z0, x1, z1] = bounds(room.outline);
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot(x1 - x0, z1 - z0) / 2 + 1;
-    this.sun.position.set(cx + r * 0.6, 8, cz + r * 0.9);
-    this.sun.target.position.set(cx, 0, cz);
-    Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: 30 });
-    this.sun.shadow.camera.updateProjectionMatrix();
 
     for (const p of this.items.values()) this.settle(p);
     this.updateSelection();
@@ -195,9 +181,6 @@ export class RoomView extends EventTarget {
     const box = new THREE.Box3().setFromObject(model);
     model.position.x -= (box.min.x + box.max.x) / 2;
     model.position.z -= (box.min.z + box.max.z) / 2;
-    model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
-    });
     const group = new THREE.Group();
     group.add(model);
     const footprint = { halfX: Math.max((box.max.x - box.min.x) / 2, 0.01), halfZ: Math.max((box.max.z - box.min.z) / 2, 0.01) };
