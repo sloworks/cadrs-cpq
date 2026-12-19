@@ -3,6 +3,7 @@ import { chooseLanguage, day, languageSwitch, t, useLanguage } from './i18n';
 import { RoomView } from './room';
 import { RECTANGLE_LIMITS, rectangleRoom, type Layout } from './room-layout';
 import { fitJpeg, SNAPSHOT_MAX_CHARS, Viewer } from './viewer';
+import { LoadingBadge } from './loading';
 
 const root = document.getElementById('cpq')!;
 const params = new URLSearchParams(location.search);
@@ -61,7 +62,8 @@ async function start(): Promise<void> {
   const quoteForm = el('form', { class: 'quote' });
   // Drawn again for the product shown when the room closes.
   const nav = el('div', {}, catalogNav(catalog, productId));
-  const stage = el('div', { class: 'stage' }, viewerHost);
+  const loading = new LoadingBadge();
+  const stage = el('div', { class: 'stage' }, viewerHost, loading.element);
   root.append(el('header', { class: 'top' }, title, languageSwitch()), nav, el('div', { class: 'layout' }, stage, el('div', { class: 'panel' }, options, status, priceBox, bomBox, roomPrice, quoteForm)));
   const viewer = new Viewer(viewerHost);
   const room = first.room ? roomMode(stage, first.room, {
@@ -75,7 +77,7 @@ async function start(): Promise<void> {
       quoteHint.hidden = !open;
     },
     priceBox: roomPrice,
-  }) : null;
+  }, loading) : null;
 
   /** Builds the option pickers for `conf`, and shows its last check or runs one. */
   function showPanel(): void {
@@ -149,7 +151,7 @@ async function start(): Promise<void> {
       return;
     }
     status.textContent = '';
-    if (r.modelUrl) viewer.show(r.modelUrl, r.explode ?? []).catch(() => (status.textContent = t('cfg.modelFailed')));
+    if (r.modelUrl) loading.track((progress, preparing) => viewer.show(r.modelUrl!, r.explode ?? [], progress, preparing)).catch(() => (status.textContent = t('cfg.modelFailed')));
     renderPrice(c, r);
     renderBom(c, r);
   }
@@ -267,7 +269,7 @@ interface RoomMode {
   load(layout: Layout): Promise<void>;
 }
 
-function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, host: RoomHost): RoomMode {
+function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: string }, host: RoomHost, loading: LoadingBadge): RoomMode {
   let view: RoomView | null = null;
   const items = new Map<string, Conf>();
   let next = 1;
@@ -338,7 +340,7 @@ function roomMode(stage: HTMLElement, start: { floorColor: string; wallColor: st
     wanted.delete(id);
     try {
       const known = view.items.has(id);
-      const ok = await view.setModel(id, r.modelUrl, r.floor ?? null, near);
+      const ok = await loading.track((progress, preparing) => view!.setModel(id, r.modelUrl!, r.floor ?? null, near, progress, preparing));
       if (!ok && !known) {
         items.delete(id);
         say(t('cfg.roomFull'));

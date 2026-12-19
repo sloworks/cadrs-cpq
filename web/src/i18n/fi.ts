@@ -12,6 +12,8 @@ export const fi: Messages = {
   'cfg.extras': 'Lisävalinnat',
   'cfg.included': '{price}, sisältyy',
   'cfg.quantity': 'Määrä',
+  'cfg.modelLoading': 'Ladataan 3D-mallia… {mb} Mt',
+  'cfg.modelPreparing': 'Valmistellaan 3D-mallia…',
   'cfg.modelFailed': '3D-mallia ei voitu ladata.',
   'cfg.room': 'Huone',
   'cfg.roomOpen': 'Näytä huoneessa',

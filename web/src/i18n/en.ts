@@ -11,6 +11,8 @@ export const en = {
   'cfg.extras': 'Extras',
   'cfg.included': '{price}, included',
   'cfg.quantity': 'Quantity',
+  'cfg.modelLoading': 'Loading 3D model… {mb} MB',
+  'cfg.modelPreparing': 'Preparing 3D model…',
   'cfg.modelFailed': 'The 3D model could not be loaded.',
   'cfg.room': 'Room',
   'cfg.roomOpen': 'View in a room',
