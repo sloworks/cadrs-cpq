@@ -50,7 +50,8 @@ use Cpq\Infra\UploadError;
  * Admin (session cookie plus header X-CPQ-Admin: 1, or Authorization: Bearer <admin token>, which acts as a super admin).
  * Every signed-in user reads everything; a write answers 403 to a user who may not make it (docs/admin-users.md).
  *   POST /api/admin/packages[?owners=a@x,b@y]       body = product.json with files -> {version, status, needed}; a new product's owners are the uploader and these
- *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes
+ *   PUT  /api/admin/packages/{id}/{version}/files/{path}   body = file bytes, or ?upload={uploadId} for one sent in chunks
+ *   PUT  /api/admin/uploads/{uploadId}?offset=N     body = the next chunk of a large body (16-64 hex id) -> {received}; POST /packages?upload= takes a chunked manifest
  *   POST /api/admin/packages/{id}/{version}/publish
  *   POST /api/admin/packages/{id}/{version}/delete  an unpublished version no quote uses, and the files only it used -> {deleted, removedFiles}
  *   GET  /api/admin/products                        products with their package versions, owners, categories and canEdit
@@ -82,6 +83,7 @@ use Cpq\Infra\UploadError;
 final class App
 {
     private PackageService $packages;
+    private FileStore $files;
     private PriceRepository $prices;
     private LabelRepository $labels;
     private OptionRepository $options;
@@ -98,6 +100,7 @@ final class App
     public function __construct(private readonly \PDO $db, private readonly array $config, PackageService $packages, FileStore $files, Mailer $mailer)
     {
         $this->packages = $packages;
+        $this->files = $files;
         $this->defaultLanguage = I18n::supported((string) ($config['defaultLanguage'] ?? 'en'));
         $this->t = new I18n($this->defaultLanguage);
         $this->prices = new PriceRepository($db, $this->defaultLanguage);
@@ -512,8 +515,15 @@ final class App
     {
         $gz = $file . '.gz';
         if (!is_file($gz)) {
+            // Streamed in 1 MB pieces: gzencode of a whole 70 MB GLB can exceed the hotel's memory limit.
             $tmp = $gz . '.' . bin2hex(random_bytes(4));
-            file_put_contents($tmp, gzencode((string) file_get_contents($file), 9));
+            $in = fopen($file, 'rb');
+            $out = gzopen($tmp, 'wb6');
+            while (!feof($in)) {
+                gzwrite($out, (string) fread($in, 1 << 20));
+            }
+            fclose($in);
+            gzclose($out);
             rename($tmp, $gz);
         }
         return $gz;
@@ -625,11 +635,40 @@ final class App
         if ($body === '' && $bodyFile !== null && !str_contains($path, '/files/') && filesize($bodyFile) < 1_000_000) {
             $body = (string) file_get_contents($bodyFile);
         }
+        // A body too large for the hotel goes up in chunks first; the request that uses it then
+        // names the upload (?upload=id) instead of carrying it.
+        if ($method === 'PUT' && preg_match('#^/uploads/([0-9a-f]{16,64})$#', $path, $m)) {
+            $tmp = $bodyFile;
+            if ($tmp === null) {
+                $tmp = tempnam(sys_get_temp_dir(), 'cpq');
+                file_put_contents($tmp, $body);
+            }
+            try {
+                return Response::json(['received' => $this->files->appendChunk($m[1], (int) ($query['offset'] ?? 0), $tmp)]);
+            } finally {
+                if ($bodyFile === null) {
+                    @unlink($tmp);
+                }
+            }
+        }
+        $upload = isset($query['upload']) ? (string) $query['upload'] : null;
         if ($method === 'POST' && $path === '/packages') {
-            return Response::json($this->startUpload($body, $query, $access));
+            if ($upload !== null) {
+                $body = (string) file_get_contents($this->files->staged($upload));
+            }
+            $started = $this->startUpload($body, $query, $access);
+            if ($upload !== null) {
+                $this->files->dropStaged($upload);
+            }
+            return Response::json($started);
         }
         if ($method === 'PUT' && preg_match('#^/packages/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/files/(.+)$#', $path, $m)) {
             $access->product($m[1]);
+            if ($upload !== null) {
+                $result = $this->packages->putFile($m[1], $m[2], $m[3], $this->files->staged($upload));
+                $this->files->dropStaged($upload);
+                return Response::json($result);
+            }
             $tmp = $bodyFile;
             if ($tmp === null) {
                 $tmp = tempnam(sys_get_temp_dir(), 'cpq');

@@ -137,6 +137,15 @@ export class ViewerApp {
     this.stage.tabIndex = 0;
   }
 
+  /** Writes the toolbar again in another language; the model and camera stay. */
+  relabel(lang: string): void {
+    setLanguage(lang);
+    this.busy.textContent = t('busy');
+    this.configSelect.title = t('configuration');
+    this.toolbar.replaceChildren();
+    this.buildToolbar();
+  }
+
   /** Opens a package at `configuration` (default the first) and `view` (default fit all). */
   async open(product: Product, configuration?: string, view?: ViewState): Promise<void> {
     this.product = product;

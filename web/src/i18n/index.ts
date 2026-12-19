@@ -58,8 +58,16 @@ export function switchTo(l: Lang): void {
   location.assign(url.toString());
 }
 
-/** A small select that lists each language in its own words. */
-export function languageSwitch(): HTMLElement {
+/** Saves the choice and puts it in the address without loading the page again. */
+export function rememberLanguage(l: Lang): void {
+  try { localStorage.setItem(SAVED, l); } catch { /* private mode: the address still carries it */ }
+  const url = new URL(location.href);
+  url.searchParams.set('lang', l);
+  history.replaceState(history.state, '', url.toString());
+}
+
+/** A small select that lists each language in its own words; `changed` handles a change in place, else the page loads again. */
+export function languageSwitch(changed?: (l: Lang) => void): HTMLElement {
   const box = document.createElement('select');
   box.className = 'lang-switch';
   box.setAttribute('aria-label', t('lang.choose'));
@@ -70,7 +78,7 @@ export function languageSwitch(): HTMLElement {
     box.append(o);
   }
   box.value = current;
-  box.addEventListener('change', () => switchTo(box.value as Lang));
+  box.addEventListener('change', () => (changed ? changed(box.value as Lang) : switchTo(box.value as Lang)));
   return box;
 }
 

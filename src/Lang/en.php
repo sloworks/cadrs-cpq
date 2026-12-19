@@ -127,6 +127,10 @@ return [
     'forbid.extra' => 'Extra {code} is shared or belongs to a product you do not own; ask a super admin to change it.',
 
     // Package upload
+    'upload.offset' => 'This part of the upload (at byte {offset}) belongs to an upload the server has not started. Send the file again.',
+    'upload.tooBig' => 'An upload over {mb} MB is refused.',
+    'upload.noStaged' => 'The chunked upload was not found (unfinished for a day, or already used). Send the file again.',
+    'upload.badId' => 'Bad upload id.',
     'upload.size' => 'The file is {size} bytes; the manifest says {expected}.',
     'upload.sha' => 'The file does not match its sha256 in the manifest.',
     'upload.versionExists' => 'Version {version} of {product} already exists with a different manifest. Give the new package a new version.',

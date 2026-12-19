@@ -195,17 +195,17 @@ final class PackageService
     /** The version in use; with $forCustomers, null for an unpublished product too. */
     public function publishedManifest(string $product, bool $forCustomers = false): ?Manifest
     {
-        $q = $this->db->prepare('SELECT v.manifest_json FROM products p JOIN package_versions v ON v.product_id = p.id AND v.version = p.published_version WHERE p.id = ?'
+        $q = $this->db->prepare('SELECT v.manifest_json, v.version FROM products p JOIN package_versions v ON v.product_id = p.id AND v.version = p.published_version WHERE p.id = ?'
             . ($forCustomers ? ' AND p.hidden = 0' : ''));
         $q->execute([$product]);
-        $json = $q->fetchColumn();
-        return $json === false ? null : Manifest::fromJson((string) $json);
+        $row = $q->fetch();
+        return $row === false ? null : Manifest::stored((string) $row['manifest_json'], (string) $row['version']);
     }
 
     public function manifest(string $product, string $version): ?Manifest
     {
         $row = $this->versionRow($product, $version);
-        return $row === null ? null : Manifest::fromJson($row['manifest_json']);
+        return $row === null ? null : Manifest::stored($row['manifest_json'], $row['version']);
     }
 
     /** Unpublishes ($hidden) or publishes the product again; its versions are kept either way. */
@@ -221,10 +221,10 @@ final class PackageService
         if ($m !== null) {
             return $m;
         }
-        $q = $this->db->prepare("SELECT manifest_json FROM package_versions WHERE product_id = ? AND status = 'ready' ORDER BY created_at DESC, version LIMIT 1");
+        $q = $this->db->prepare("SELECT manifest_json, version FROM package_versions WHERE product_id = ? AND status = 'ready' ORDER BY created_at DESC, version LIMIT 1");
         $q->execute([$product]);
-        $json = $q->fetchColumn();
-        return $json === false ? null : Manifest::fromJson((string) $json);
+        $row = $q->fetch();
+        return $row === false ? null : Manifest::stored((string) $row['manifest_json'], (string) $row['version']);
     }
 
     /** Price codes of the BOM rows of every combination of the product's current version. @return list<string> */
