@@ -293,7 +293,7 @@ export class ViewerCore extends EventTarget {
     for (const l of lines) l.material = edgeMaterial();
     if (!edges.length) {
       edges = meshes.map((mesh) => {
-        const e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, EDGE_ANGLE), edgeMaterial());
+        const e = new THREE.LineSegments(featureEdges(mesh.geometry), edgeMaterial());
         e.raycast = () => {};
         mesh.add(e);
         return e;
@@ -767,7 +767,13 @@ function toStandard(src: THREE.Material): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, opacity: src.opacity, transparent: src.transparent, side: THREE.DoubleSide, roughness: 0.6 });
 }
 
-function edgeMaterial(): THREE.LineBasicMaterial {
+/** The thin dark lines along a mesh's sharp edges, as the 3D view draws them where the file has none. */
+export function featureEdges(geometry: THREE.BufferGeometry): THREE.EdgesGeometry {
+  return new THREE.EdgesGeometry(geometry, EDGE_ANGLE);
+}
+
+/** The material of the 3D view's edge lines. */
+export function edgeMaterial(): THREE.LineBasicMaterial {
   return new THREE.LineBasicMaterial({ color: 0x1d1d1f, transparent: true, opacity: 0.8 });
 }
 
