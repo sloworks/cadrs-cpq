@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CadControls } from '../viewer/src/controls';
+import { edgeMaterial, featureEdges } from '../viewer/src/core';
 import type { Floor } from './api';
 import { fetchModel, type Progress } from './loading';
 import { bounds, corners, free, nearestFit, type Footprint, type Point, type Room } from './room-layout';
@@ -43,6 +44,9 @@ export class RoomView extends EventTarget {
   private outlineSel = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1d6fd8, depthTest: false }));
   private loader = new GLTFLoader();
   private cache = new Map<string, Promise<ArrayBuffer>>();
+  /** Computed edge lines per model, in mesh order, so a second copy of a product skips the work. */
+  private edgeCache = new Map<string, THREE.BufferGeometry[]>();
+  private edgeMat = edgeMaterial();
   private raycaster = new THREE.Raycaster();
   private drag: { id: string; dx: number; dz: number; pointer: number } | null = null;
   private down: { x: number; y: number } | null = null;
@@ -176,6 +180,7 @@ export class RoomView extends EventTarget {
     const gltf = await this.loader.parseAsync(glb.slice(0), '');
     if (this.latest.get(id) !== url) return true; // a newer choice arrived, or the product was removed, while loading
     const old = this.items.get(id);
+    this.addEdges(gltf.scene, url);
     const model = standOnFloor(gltf.scene, floor);
     const box = new THREE.Box3().setFromObject(model);
     model.position.x -= (box.min.x + box.max.x) / 2;
@@ -188,6 +193,8 @@ export class RoomView extends EventTarget {
       this.scene.remove(old.group);
       disposeTree(old.group);
       place = { ...old, group, footprint, url };
+      this.items.set(id, place);
+      if (old.url !== url) this.dropEdges(old.url);
     } else {
       const [x0, z0, x1, z1] = bounds(this.room.outline);
       const at = near ?? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, rotation: 0 };
@@ -208,6 +215,40 @@ export class RoomView extends EventTarget {
     return true;
   }
 
+  /** The product view's edge lines: the file's own line primitives, else feature edges of each mesh. */
+  private addEdges(model: THREE.Object3D, url: string): void {
+    const meshes: THREE.Mesh[] = [], lines: THREE.LineSegments[] = [];
+    model.traverse((x) => {
+      if ((x as THREE.Mesh).isMesh) meshes.push(x as THREE.Mesh);
+      else if ((x as THREE.LineSegments).isLineSegments) lines.push(x as THREE.LineSegments);
+    });
+    if (lines.length) {
+      for (const l of lines) {
+        (l.material as THREE.Material).dispose();
+        l.material = this.edgeMat;
+        l.raycast = () => {};
+      }
+      return;
+    }
+    let edges = this.edgeCache.get(url);
+    if (!edges || edges.length !== meshes.length) {
+      edges = meshes.map((m) => featureEdges(m.geometry));
+      this.edgeCache.set(url, edges);
+    }
+    meshes.forEach((m, i) => {
+      const e = new THREE.LineSegments(edges[i], this.edgeMat);
+      e.raycast = () => {};
+      m.add(e);
+    });
+  }
+
+  /** Frees the edge lines of `url` once no product in the room shows it. */
+  private dropEdges(url: string): void {
+    if ([...this.items.values()].some((p) => p.url === url)) return;
+    for (const g of this.edgeCache.get(url) ?? []) g.dispose();
+    this.edgeCache.delete(url);
+  }
+
   /** Takes product `id` out of the room, also while its model is still loading. */
   remove(id: string): void {
     this.latest.delete(id);
@@ -216,6 +257,7 @@ export class RoomView extends EventTarget {
     this.scene.remove(p.group);
     disposeTree(p.group);
     this.items.delete(id);
+    this.dropEdges(p.url);
     this.misfits.delete(id);
     if (this.selected === id) this.select(null);
     this.changed();
@@ -407,6 +449,8 @@ export class RoomView extends EventTarget {
     this.renderer.setAnimationLoop(null);
     for (const p of this.items.values()) disposeTree(p.group);
     disposeTree(this.roomGroup);
+    for (const list of this.edgeCache.values()) for (const g of list) g.dispose();
+    this.edgeMat.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
