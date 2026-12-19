@@ -1,25 +1,29 @@
 :root { font: 16px/1.45 system-ui, sans-serif; color: #1d1d1b; background: #fff; }
 body { margin: 0; }
-main { max-width: 1200px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 1.6rem; margin: 0 0 12px; }
-.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 24px; }
-@media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
-.viewer { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: #f4f4f2; }
+main { max-width: 1200px; margin: 0 auto; padding: 10px 12px; }
+h1 { font-size: 1.3rem; margin: 0 0 6px; }
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 14px; }
+@media (max-width: 800px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.viewer { aspect-ratio: 4 / 3; max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px); min-height: 280px; border-radius: 8px; overflow: hidden; background: #f4f4f2; }
 .viewer canvas { width: 100%; height: 100%; display: block; }
-fieldset { border: 0; padding: 0; margin: 0 0 14px; }
-legend { font-weight: 600; margin-bottom: 4px; }
-.choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.choices label { border: 1px solid #c9c9c4; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+fieldset { border: 0; padding: 0; margin: 0 0 8px; }
+legend { font-weight: 600; font-size: .92rem; margin-bottom: 2px; }
+.choices { display: flex; flex-wrap: wrap; gap: 4px; }
+.choices label { border: 1px solid #c9c9c4; border-radius: 6px; padding: 2px 9px; font-size: .92rem; cursor: pointer; }
 .choices label:has(input:checked) { border-color: #1d1d1b; background: #1d1d1b; color: #fff; }
 .choices input { position: absolute; opacity: 0; }
 .choices label.unavailable { opacity: .45; text-decoration: line-through; }
 .range { display: flex; gap: 10px; align-items: center; }
 .range input { flex: 1; }
 .range output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
-select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px solid #c9c9c4; border-radius: 6px; }
+select, .quote input, .qty input { font: inherit; padding: 4px 7px; border: 1px solid #c9c9c4; border-radius: 6px; }
 .qty input { width: 5em; }
-.status { color: #a33; min-height: 1.4em; }
-.price .total { font-size: 1.8rem; font-weight: 700; }
+.status { color: #a33; margin: 4px 0; }
+.status:empty { display: none; }
+.price .total { font-size: 1.5rem; font-weight: 700; }
+.price .lines { list-style: none; margin: 0 0 4px; padding: 0; font-size: .88rem; color: #444; }
+.price .lines li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #eee; padding: 1px 0; }
+.price .lines .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .price .sub { color: #666; font-size: .9rem; }
 .price .discounts { list-style: none; margin: .4rem 0 0; padding: .4rem .6rem; background: #eef7ee; border-radius: 6px; font-size: .9rem; }
 .price .discounts li { display: flex; justify-content: space-between; gap: 1rem; }
@@ -28,10 +32,11 @@ select, .quote input, .qty input { font: inherit; padding: 6px 8px; border: 1px 
 .bom table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .bom td { padding: 2px 4px; border-bottom: 1px solid #eee; }
 .bom td.n { text-align: right; }
-.quote { display: grid; gap: 8px; margin-top: 16px; }
+.bom p.code { margin: 2px 0; font-size: .9rem; color: #444; }
+.quote { display: grid; gap: 6px; margin-top: 10px; }
 .quote h2 { font-size: 1.1rem; margin: 0; }
 .quote button { font: inherit; padding: 8px; border: 0; border-radius: 6px; background: #1d1d1b; color: #fff; cursor: pointer; }
-.quote textarea { font: inherit; padding: 6px 8px; border: 1px solid #c9c9c4; border-radius: 6px; resize: vertical; }
+.quote textarea { font: inherit; padding: 4px 7px; border: 1px solid #c9c9c4; border-radius: 6px; resize: vertical; }
 .extras label { display: block; margin: 2px 0; }
 .sub { color: #666; font-size: .9rem; }
 .ok { color: #1a6b35; }
@@ -89,12 +94,12 @@ header.top { display: flex; align-items: baseline; justify-content: space-betwee
 .product-codes-row { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .chip { font: inherit; font-size: .85rem; padding: 2px 8px; border: 1px solid #c9c9c4; border-radius: 12px; background: #fff; cursor: pointer; }
 .chip.priced { border-color: transparent; background: #eef3ea; color: #355; cursor: default; }
-nav.catalog { margin: 0 0 16px; }
+nav.catalog { margin: 0 0 8px; }
 nav.catalog .categories { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid #ddd; }
-nav.catalog .categories button { font: inherit; border: 0; background: none; padding: 6px 12px; cursor: pointer; color: #555; border-bottom: 2px solid transparent; }
+nav.catalog .categories button { font: inherit; border: 0; background: none; padding: 4px 10px; cursor: pointer; color: #555; border-bottom: 2px solid transparent; }
 nav.catalog .categories button.on { color: #111; border-bottom-color: #111; font-weight: 600; }
-nav.catalog .catalog-products { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; }
-nav.catalog .catalog-products a { padding: 4px 12px; border: 1px solid #c9c9c4; border-radius: 16px; color: inherit; text-decoration: none; }
+nav.catalog .catalog-products { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 6px; }
+nav.catalog .catalog-products a { padding: 2px 10px; border: 1px solid #c9c9c4; border-radius: 16px; color: inherit; text-decoration: none; }
 nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-color: #1d1d1b; }
 .product-categories label { margin-right: 8px; }
 .lang-switch { font: inherit; font-size: .9rem; padding: 2px 6px; border: 1px solid #c9c9c4; border-radius: 6px; background: #fff; }
@@ -116,25 +121,30 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
 .admin-page details.fold small { color: #888; }
 .admin-page button.danger { border-color: #a33; color: #a33; }
 
-/* Phones: a taller view, and the viewer's toolbar on one scrolling line so it does not eat the view. */
+/* Phones: a squarer view, and the viewer's toolbar on one scrolling line so it does not eat the view. */
 @media (max-width: 800px) {
-  .viewer { aspect-ratio: auto; height: min(115vw, 70vh); height: min(115vw, 70dvh); min-height: 320px; }
+  main { padding: 6px 8px; }
+  h1 { font-size: 1.1rem; margin-bottom: 4px; }
+  .layout { gap: 8px; }
+  .viewer { aspect-ratio: auto; height: min(100vw, 62vh); height: min(100vw, 62dvh); min-height: 260px; }
   .viewer .cv-toolbar { flex-wrap: nowrap; overflow-x: auto; }
 }
 .badge { display: inline-block; padding: 0 .45em; border-radius: 4px; font-size: .8rem; font-weight: 600; }
 .badge.on { background: #e3f3e3; color: #1a6a1a; }
 .badge.off { background: #f3e9d9; color: #7a4a00; }
-.stage { position: relative; }
-.room-toggle { position: absolute; top: 8px; right: 8px; z-index: 3; font: inherit; padding: 6px 12px; border: 1px solid #1d1d1b; border-radius: 6px; background: #fff; cursor: pointer; }
+.stage { position: relative; align-self: start; }
+/* Wide screens: the view stays in sight while the options scroll. */
+@media (min-width: 801px) { .stage { position: sticky; top: 6px; } }
+.room-toggle { position: absolute; top: 6px; right: 6px; z-index: 3; font: inherit; font-size: .88rem; padding: 3px 10px; border: 1px solid #1d1d1b; border-radius: 6px; background: #fff; cursor: pointer; }
 .room-toggle[aria-pressed="true"] { background: #1d1d1b; color: #fff; }
 .room { position: absolute; inset: 0; z-index: 2; border-radius: 8px; overflow: hidden; background: #f4f4f2; }
 .room[hidden] { display: none; }
 .room-canvas { position: absolute; inset: 0; }
 .room-canvas canvas { width: 100%; height: 100%; display: block; outline: none; }
-.room-bar { position: absolute; left: 8px; top: 8px; right: 140px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: .9rem; }
-.room-bar label { display: flex; gap: 4px; align-items: center; background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px; }
-.room-bar input[type=color] { width: 28px; height: 22px; padding: 0; border: 0; background: none; }
-.room-bar button { font: inherit; padding: 3px 8px; border: 1px solid #1d1d1b; border-radius: 4px; background: #fff; cursor: pointer; }
+.room-bar { position: absolute; left: 6px; top: 6px; right: 130px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: .82rem; z-index: 1; }
+.room-bar label { display: flex; gap: 4px; align-items: center; background: rgba(255,255,255,.85); padding: 1px 5px; border-radius: 4px; }
+.room-bar input[type=color] { width: 24px; height: 20px; padding: 0; border: 0; background: none; }
+.room-bar button { font: inherit; padding: 2px 7px; border: 1px solid #1d1d1b; border-radius: 4px; background: #fff; cursor: pointer; }
 .room-hint, .room-msg { position: absolute; left: 8px; margin: 0; font-size: .85rem; background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px; }
 .room-hint { bottom: 8px; color: #555; }
 .room-msg { bottom: 34px; color: #a33; }
@@ -147,3 +157,19 @@ nav.catalog .catalog-products a.on { background: #1d1d1b; color: #fff; border-co
 .room-price li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 4px; border-radius: 4px; }
 .room-price li.on { background: #e8f0fb; }
 .room-price li button.link { font: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; color: inherit; text-decoration: underline dotted; }
+/* The view while the room is open: as tall as the window allows, so the whole room shows. */
+.stage:has(> .room:not([hidden])) .viewer { aspect-ratio: auto; height: calc(100vh - 64px); height: calc(100dvh - 64px); max-height: none; min-height: 300px; }
+@media (max-width: 800px) {
+  .stage:has(> .room:not([hidden])) .viewer { height: min(110vw, 70dvh); }
+  .room-bar { right: 6px; top: 34px; }
+  .room-hint { display: none; }
+  .room-msg { bottom: 6px; }
+}
+/* + Add product: a short list over the view, its categories folded. */
+.room-add { position: relative; }
+.room-add-list { position: absolute; top: calc(100% + 2px); left: 0; z-index: 4; min-width: 180px; max-width: 280px; max-height: 200px; overflow-y: auto; background: #fff; border: 1px solid #c9c9c4; border-radius: 6px; padding: 4px; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+.room-add-list[hidden] { display: none; }
+.room-add-list summary { cursor: pointer; font-weight: 600; padding: 2px 4px; }
+.room-add-list button.link { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 3px 4px 3px 18px; cursor: pointer; font: inherit; }
+.room-add-list > button.link { padding-left: 4px; }
+.room-add-list button.link:hover, .room-add-list button.link:focus-visible { background: #eef2f8; }
