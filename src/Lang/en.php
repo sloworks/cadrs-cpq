@@ -144,6 +144,7 @@ return [
     'manifest.object' => 'The manifest must be a JSON object.',
     'manifest.format' => 'Not a CADrs product package (format cadrs-product).',
     'manifest.version' => 'Unsupported product package version {version}.',
+    'manifest.target' => 'This package is for the full viewer (target {target}). In CADrs, publish it again choosing "For the CPQ".',
     'manifest.studioId' => 'studio.id is missing or has characters other than letters, digits, _ and -.',
     'manifest.inputId' => 'inputs[{i}].id is missing or has characters other than letters, digits, _ and -.',
     'manifest.inputTwice' => 'Input {id} appears twice.',

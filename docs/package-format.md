@@ -11,11 +11,16 @@ See the plan: "CPQ tool for CADrs: plan" (Claude Doc).
 
 ```
 product.json                       CADrs's manifest (version 1), plus `combinations`
-model.cadrs                        the whole CADrs document (for the in-browser viewer later)
+model.cadrs                        the whole CADrs document; not in a `cpq` package
 preview.png                        the document's thumbnail
 combinations/<key>/model.glb       option B: one pre-built model per allowed combination
 combinations/<key>/bom.json        option B: its BOM
 ```
+
+CADrs publishes a package for one reader, named in `product.json`'s `target`: `cpq` (no
+`model.cadrs`, part properties only the price code, Area m² and Length m) or `viewer` (drawings,
+named views, measure hints, more properties). The CPQ refuses `viewer` on upload
+(`manifest.target`) and takes a package without `target`, written before it, as `cpq`.
 
 A package is immutable. The CPQ names its version by the content: the first 16 hex digits of the
 sha256 of the manifest it receives, re-encoded in one canonical form (PHP's `json_encode` with

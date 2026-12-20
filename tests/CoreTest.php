@@ -142,6 +142,12 @@ throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'combination wi
 $bad = $manifest;
 $bad['version'] = 2;
 throws(fn () => Manifest::fromArray($bad), ManifestError::class, 'newer product.json version refused');
+$bad = $manifest;
+$bad['target'] = 'viewer';
+throws(fn () => Manifest::fromArray($bad), ManifestError::class, "a full viewer's package refused");
+$cpq = $manifest;
+$cpq['target'] = 'cpq';
+check(Manifest::fromArray($cpq)->product['id'] === Manifest::fromArray($manifest)->product['id'], "the CPQ's package, and one from before target, accepted");
 
 // Bom: CADrs get_bom cells to pricing rows
 $b = Bom::fromCadrs(['properties' => ['Part number' => 'TBL-1'], 'rows' => [

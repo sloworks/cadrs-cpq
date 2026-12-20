@@ -12,6 +12,8 @@ final class Manifest
 {
     public const FORMAT = 'cadrs-product';
     public const VERSION = 1;
+    /** The `target` CADrs's Publish product package writes for the CPQ. */
+    public const TARGET = 'cpq';
     private const ID = '/^[A-Za-z0-9_-]{1,64}$/';
 
     /**
@@ -67,6 +69,10 @@ final class Manifest
         }
         if (!is_int($d['version'] ?? null) || $d['version'] > self::VERSION) {
             throw new ManifestError('manifest.version', ['version' => json_encode($d['version'] ?? null)]);
+        }
+        // CADrs publishes for the CPQ or for the full viewer; a package from before `target` is the CPQ's.
+        if (($d['target'] ?? self::TARGET) !== self::TARGET) {
+            throw new ManifestError('manifest.target', ['target' => json_encode($d['target'])]);
         }
         $studio = $d['studio']['id'] ?? null;
         if (!is_string($studio) || !preg_match(self::ID, $studio)) {
