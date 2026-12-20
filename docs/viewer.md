@@ -62,7 +62,7 @@ inline `bom` rows and the CPQ's `combinations/<key>/bom.json`. A combination's m
 ### Viewer additions
 
 All optional; a file without them still opens. Lengths are metres in model coordinates, as in the
-GLB. CADrs writes none of them yet: they are on CADrs's `docs/work/cpq.md`.
+GLB. CADrs's full-viewer package (`target: viewer`) writes all but `label`; what is missing is on CADrs's `docs/work/cpq.md`.
 `tools/make-sample-package.py` writes them all.
 
 | Where | Field | Used for |

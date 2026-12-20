@@ -136,6 +136,7 @@ return [
     'manifest.object' => 'Manifestin pitää olla JSON-objekti.',
     'manifest.format' => 'Ei CADrsin tuotepaketti (format cadrs-product).',
     'manifest.version' => 'Tuotepaketin versiota {version} ei tueta.',
+    'manifest.target' => 'Tämä paketti on täydelle katseluohjelmalle (target {target}). Julkaise se CADrsissa uudelleen valinnalla "For the CPQ".',
     'manifest.studioId' => 'studio.id puuttuu tai siinä on muita merkkejä kuin kirjaimia, numeroita, _ ja -.',
     'manifest.inputId' => 'inputs[{i}].id puuttuu tai siinä on muita merkkejä kuin kirjaimia, numeroita, _ ja -.',
     'manifest.inputTwice' => 'Valinta {id} on kahdesti.',
